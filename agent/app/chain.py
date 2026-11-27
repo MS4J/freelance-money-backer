@@ -29,7 +29,8 @@ def _to_bytes32(val: str) -> bytes:
 class ChainClient:
     """Thread-safe web3.py wrapper restricted to reads + `attachAIBrief` + `anchorRoot`."""
 
-    LOG_CHUNK_SIZE = 2000
+    # Avalanche Fuji public RPC enforces a 100-block max range for eth_getLogs.
+    LOG_CHUNK_SIZE = 100
 
     def __init__(
         self,
@@ -54,6 +55,9 @@ class ChainClient:
     # ------------------------------------------------------------------
     # Reads
     # ------------------------------------------------------------------
+
+    def get_chain_id(self) -> int:
+        return int(self.w3.eth.chain_id)
 
     def get_ai_agent(self) -> str:
         return Web3.to_checksum_address(self.contract.functions.aiAgent().call())
@@ -174,6 +178,11 @@ class ChainClient:
     # ------------------------------------------------------------------
 
     def _send_agent_tx(self, fn_call: Any) -> str:
+        rpc_chain_id = self.get_chain_id()
+        if rpc_chain_id != 43113:
+            raise RuntimeError(
+                f"ABORT: RPC eth_chainId returned {rpc_chain_id}, expected 43113 (Avalanche Fuji)."
+            )
         with self._tx_lock:
             for attempt in range(2):
                 try:

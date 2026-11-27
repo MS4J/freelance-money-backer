@@ -31,7 +31,7 @@ const config: HardhatUserConfig = {
   },
   // Optional source verification on the Fuji explorer (Routescan/Snowtrace-compatible API).
   etherscan: {
-    apiKey: { fuji: process.env.VERIFY_API_KEY || "verifyContract" },
+    apiKey: { fuji: process.env.SNOWTRACE_API_KEY || process.env.VERIFY_API_KEY || "verifyContract" },
     customChains: [
       {
         network: "fuji",

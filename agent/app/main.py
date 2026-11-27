@@ -110,6 +110,12 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                 analyzer=analyzer,
             )
 
+        rpc_chain_id = container.chain.get_chain_id()
+        if rpc_chain_id != 43113:
+            raise RuntimeError(
+                f"Startup refused: RPC eth_chainId returned {rpc_chain_id}; expected 43113 (Avalanche Fuji)."
+            )
+
         on_chain_agent = container.chain.get_ai_agent()
         if on_chain_agent.lower() != container.chain.agent_address.lower():
             raise RuntimeError(
@@ -117,6 +123,9 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                 f"but contract aiAgent() is {on_chain_agent}."
             )
         container.agent_authorized = True
+
+        if container.groq.is_live:
+            container.groq.verify_model_available()
 
         bal = container.chain.get_balance_wei()
         if bal < LOW_BALANCE_WEI:
@@ -178,6 +187,7 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             agentIsAuthorized=c.agent_authorized,
             storage=c.storage.storage_mode,  # type: ignore[arg-type]
             groqMode=c.settings.groq_mode,  # type: ignore[arg-type]
+            groqModel=c.settings.groq_model if c.groq.is_live else "mock",
         )
 
     @app.post("/records/prepare", response_model=PrepareRecordResponse)

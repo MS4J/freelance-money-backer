@@ -128,13 +128,25 @@ class GroqAnalyzerClient:
         self.is_live = bool(api_key)
         self._client = Groq(api_key=api_key) if api_key else None
 
+    def verify_model_available(self) -> list[str]:
+        """Verify the configured Groq model is available to this API key; raise listing models if not."""
+        if not self.is_live or self._client is None:
+            return []
+        available = sorted(m.id for m in self._client.models.list().data)
+        if self.model not in available:
+            raise RuntimeError(
+                f"Groq model '{self.model}' is not available to this API key. "
+                f"Available models: {', '.join(available)}"
+            )
+        return available
+
     def _call_groq_json(self, messages: list[dict[str, str]]) -> str:
         assert self._client is not None
         resp = self._client.chat.completions.create(
             model=self.model,
             messages=messages,  # type: ignore[arg-type]
             temperature=0,
-            max_tokens=1500,
+            max_tokens=2048,
             response_format={"type": "json_object"},
         )
         return resp.choices[0].message.content or "{}"

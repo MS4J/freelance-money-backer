@@ -184,7 +184,8 @@ async function getContractLogsChunked(args: {
     (item) => item.type === "event" && item.name === args.eventName
   );
   if (!evAbi) return [];
-  const chunk = 2000n;
+  // Avalanche Fuji public RPC enforces a 100-block maximum range for eth_getLogs.
+  const chunk = 100n;
   const results: Array<{ args: Record<string, unknown>; transactionHash: Hex; blockNumber: bigint }> = [];
   for (let from = start; from <= latest; from += chunk) {
     const to = from + chunk - 1n > latest ? latest : from + chunk - 1n;

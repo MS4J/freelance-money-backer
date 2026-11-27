@@ -41,3 +41,12 @@ Ambiguities in the Phase 1 prompt and how they were resolved (simplest safe opti
 | 30 | **Agent-free `/verify` route** | `/verify` runs Merkle hashing and `verifyRoot` / `getAnchor` in-browser against Fuji RPC without calling `/agent`. | Ensures trust verification works even if the local FastAPI agent is offline or blocked by HTTPS→localhost mixed-content rules. |
 | 31 | **E2E fallback timing helper** | `scripts/e2e_lifecycle.py` uses `evm_increaseTime` when `chainId == 31337` and real `time.sleep` when `chainId == 43113` (for Fuji testing-profile windows). | Lets the exact same script run fast locally and run unmodified against Fuji testnet. |
 
+# Design decisions (Fuji Launch & Audit)
+
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| 32 | **Groq live model (`openai/gpt-oss-120b`)** | Updated `GROQ_MODEL` in `agent/.env` from `llama-3.3-70b-versatile` to `openai/gpt-oss-120b` and added startup `models.list()` verification. | `llama-3.3-70b-versatile` is no longer in the live Groq key's 11-model catalog; `openai/gpt-oss-120b` is available and passed both JSON-mode validation and the live prompt-injection test. |
+| 33 | **Fuji E2E wallet funding sizing** | Funded 6 generated test wallets from the `0.5 AVAX` deployer using `CLIENT_FUND_AMOUNT_AVAX=0.15` and `FUND_AMOUNT_AVAX=0.04` (total `0.35 AVAX`, leaving `~0.15 AVAX` for both deployments). | Fuji ACP-176 dynamic gas price was ~`0.00000016 gwei`, making deployments and transactions nearly free while staying within the `0.5 AVAX` faucet balance. |
+| 34 | **Strict Fuji `43113` network guard** | Removed local `31337` branches from `/web`, `/agent`, `deploy.ts`, and `e2e_lifecycle.py`; every tx script checks `eth_chainId == 43113` directly. | Enforces hard rule #2 so no transaction can ever be sent to mainnet or an unintended RPC. |
+| 35 | **MetaMask primary EIP-6963 discovery** | `pickPreferredProvider` prefers MetaMask (`io.metamask`), falling back to other EIP-6963 wallets, then `window.ethereum`. | Matches Section 1 & 11 wallet decision while remaining compatible with Core Wallet and other EIP-6963 wallets. |
+

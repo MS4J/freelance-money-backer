@@ -10,6 +10,7 @@ export interface AgentHealth {
   agentIsAuthorized: boolean;
   storage: "pinata" | "local";
   groqMode: "live" | "mock";
+  groqModel?: string;
 }
 
 export interface PreparedRecord {

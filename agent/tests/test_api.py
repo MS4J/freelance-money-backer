@@ -25,6 +25,9 @@ class FakeApiChain:
         self.spec_cid = ""
         self.deliv_cid = ""
 
+    def get_chain_id(self) -> int:
+        return 43113
+
     def get_ai_agent(self) -> str:
         return self._on_chain_agent
 
@@ -149,6 +152,7 @@ def test_health_prepare_verify_and_analyze_guards(tmp_path: Path) -> None:
             "agentIsAuthorized": True,
             "storage": "local",
             "groqMode": "mock",
+            "groqModel": "mock",
         }
 
         # Prepare via JSON

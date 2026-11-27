@@ -11,7 +11,6 @@ from typing import Any
 from dotenv import load_dotenv
 
 ALLOWED_CHAIN_IDS_FUJI = {43113}
-ALLOWED_CHAIN_IDS_WITH_LOCAL = {43113, 31337}
 
 
 @dataclass(frozen=True)
@@ -74,10 +73,9 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     dep: dict[str, Any] = json.loads(deployment_path.read_text(encoding="utf-8"))
     chain_id = int(dep.get("chainId") or 43113)
-    allowed = ALLOWED_CHAIN_IDS_WITH_LOCAL if allow_local else ALLOWED_CHAIN_IDS_FUJI
-    if chain_id not in allowed:
+    if chain_id not in ALLOWED_CHAIN_IDS_FUJI:
         raise RuntimeError(
-            f"Refusing chainId {chain_id}: testnet only (allowed: {sorted(allowed)})."
+            f"Refusing chainId {chain_id}: Avalanche Fuji (43113) ONLY."
         )
 
     contract_address = (os.getenv("CONTRACT_ADDRESS") or dep.get("address") or "").strip()

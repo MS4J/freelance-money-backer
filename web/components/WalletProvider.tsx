@@ -15,7 +15,7 @@ import {
   type Hex,
 } from "viem";
 import {
-  ACTIVE_CHAIN_ID,
+  FUJI_CHAIN_ID,
   FUJI_RPC_URL,
   EXPLORER_BASE,
   fujiChain,
@@ -28,15 +28,16 @@ import {
 } from "@/lib/chain";
 import { useToasts } from "./ToastProvider";
 
-interface Eip1193Provider {
+export interface Eip1193Provider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on?: (event: string, listener: (...args: any[]) => void) => void;
   removeListener?: (event: string, listener: (...args: any[]) => void) => void;
+  isMetaMask?: boolean;
   isCoreWallet?: boolean;
   isAvalanche?: boolean;
 }
 
-interface Eip6963ProviderDetail {
+export interface Eip6963ProviderDetail {
   info: { uuid: string; name: string; rdns: string; icon?: string };
   provider: Eip1193Provider;
 }
@@ -61,26 +62,33 @@ interface WalletContextValue {
 
 const WalletContext = createContext<WalletContextValue | null>(null);
 
-function pickPreferredProvider(
-  discovered: Eip6963ProviderDetail[]
+/** Discover EIP-6963 providers preferring MetaMask; fall back to other EIP-6963 wallets, then window.ethereum. */
+export function pickPreferredProvider(
+  discovered: Eip6963ProviderDetail[],
+  fallbackEthereum?: Eip1193Provider | null
 ): { provider: Eip1193Provider; name: string } | null {
-  const core6963 = discovered.find(
+  const mm6963 = discovered.find(
     (d) =>
-      d.info.rdns.toLowerCase().includes("avax") ||
-      d.info.name.toLowerCase().includes("core")
+      d.info.rdns.toLowerCase() === "io.metamask" ||
+      d.info.rdns.toLowerCase().includes("metamask") ||
+      d.info.name.toLowerCase().includes("metamask")
   );
-  if (core6963) return { provider: core6963.provider, name: core6963.info.name };
+  if (mm6963) return { provider: mm6963.provider, name: mm6963.info.name };
 
-  if (typeof window !== "undefined") {
-    const win = window as any;
-    if (win.avalanche) return { provider: win.avalanche, name: "Core Wallet" };
-    if (discovered.length > 0) {
-      return { provider: discovered[0].provider, name: discovered[0].info.name };
-    }
-    if (win.ethereum) {
-      const name = win.ethereum.isCoreWallet ? "Core Wallet" : "Browser Wallet";
-      return { provider: win.ethereum, name };
-    }
+  if (discovered.length > 0) {
+    return { provider: discovered[0].provider, name: discovered[0].info.name };
+  }
+
+  const eth =
+    fallbackEthereum !== undefined
+      ? fallbackEthereum
+      : typeof window !== "undefined"
+      ? ((window as any).ethereum as Eip1193Provider | undefined)
+      : undefined;
+
+  if (eth) {
+    const name = eth.isMetaMask ? "MetaMask" : "Browser Wallet";
+    return { provider: eth, name };
   }
   return null;
 }
@@ -148,13 +156,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const switchToFuji = useCallback(async () => {
     const prov = selected?.provider;
     if (!prov) return;
-    const hexChain = `0x${ACTIVE_CHAIN_ID.toString(16)}`;
+    const hexChain = "0xa869";
     try {
       await prov.request({
         method: "wallet_switchEthereumChain",
         params: [{ chainId: hexChain }],
       });
-      setChainId(ACTIVE_CHAIN_ID);
+      setChainId(FUJI_CHAIN_ID);
     } catch (err: any) {
       if (err?.code === 4902 || String(err?.message || "").includes("Unrecognized chain")) {
         await prov.request({
@@ -162,14 +170,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           params: [
             {
               chainId: hexChain,
-              chainName: fujiChain.name,
+              chainName: "Avalanche Fuji C-Chain",
               nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
               rpcUrls: [FUJI_RPC_URL],
               blockExplorerUrls: [EXPLORER_BASE],
             },
           ],
         });
-        setChainId(ACTIVE_CHAIN_ID);
+        setChainId(FUJI_CHAIN_ID);
       } else {
         throw err;
       }
@@ -181,8 +189,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (!prov) {
       pushToast({
         tone: "warning",
-        title: "Core Wallet not detected",
-        detail: "Install Core Wallet (or an EIP-6963 wallet) to sign transactions.",
+        title: "MetaMask not detected",
+        detail: "Install MetaMask (or an EIP-6963 wallet) to sign Avalanche Fuji transactions.",
       });
       return;
     }
@@ -197,7 +205,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const cid = parseInt(cidHex, 16);
       setAccount(accs?.[0] ? (accs[0] as Address) : undefined);
       setChainId(cid);
-      if (cid !== ACTIVE_CHAIN_ID) {
+      if (cid !== FUJI_CHAIN_ID) {
         await switchToFuji();
       }
     } catch (err) {
@@ -216,7 +224,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isWrongNetwork = Boolean(
-    account && chainId !== undefined && chainId !== ACTIVE_CHAIN_ID
+    account && chainId !== undefined && chainId !== FUJI_CHAIN_ID
   );
 
   const sendContractTx = useCallback(
@@ -227,10 +235,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       label: string;
     }): Promise<Hex> => {
       if (!selected?.provider || !account) {
-        throw new Error("Connect Core Wallet before submitting transactions.");
+        throw new Error("Connect MetaMask before submitting transactions.");
       }
       if (isWrongNetwork) {
-        throw new Error(`Wrong network: switch your wallet to ${fujiChain.name} (${ACTIVE_CHAIN_ID}).`);
+        throw new Error("Wrong network: switch MetaMask to Avalanche Fuji C-Chain (43113).");
       }
       const address = requireContractAddress();
       const walletClient = createWalletClient({
@@ -242,7 +250,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const toastId = pushToast({
         tone: "info",
         title: `${params.label} — awaiting signature`,
-        detail: "Confirm the transaction in Core Wallet.",
+        detail: "Confirm the transaction in MetaMask.",
       });
 
       try {

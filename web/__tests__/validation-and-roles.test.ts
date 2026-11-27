@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { getAvailableActions, validateNewEscrowForm } from "../lib/validation";
+import {
+  pickPreferredProvider,
+  type Eip1193Provider,
+  type Eip6963ProviderDetail,
+} from "../components/WalletProvider";
 
 const CLIENT = "0x1111111111111111111111111111111111111111";
 const FREELANCER = "0x2222222222222222222222222222222222222222";
@@ -164,5 +169,32 @@ describe("getAvailableActions role & wrong-network guard", () => {
     });
     expect(arbRes.milestoneActions[0].canVote).toBe(true);
     expect(arbRes.milestoneActions[0].canApprove).toBe(false);
+  });
+});
+
+describe("pickPreferredProvider (EIP-6963 MetaMask preference)", () => {
+  const dummy = (tag: string): Eip1193Provider => ({
+    request: async () => tag,
+  });
+
+  it("prefers MetaMask when multiple EIP-6963 wallets are present", () => {
+    const coreProv = dummy("core");
+    const mmProv = dummy("metamask");
+    const cbProv = dummy("coinbase");
+    const list: Eip6963ProviderDetail[] = [
+      { info: { uuid: "1", name: "Core Wallet", rdns: "app.core.extension" }, provider: coreProv },
+      { info: { uuid: "2", name: "Coinbase Wallet", rdns: "com.coinbase.wallet" }, provider: cbProv },
+      { info: { uuid: "3", name: "MetaMask", rdns: "io.metamask" }, provider: mmProv },
+    ];
+    const picked = pickPreferredProvider(list, null);
+    expect(picked?.name).toBe("MetaMask");
+    expect(picked?.provider).toBe(mmProv);
+  });
+
+  it("falls back to window.ethereum when no EIP-6963 providers announce", () => {
+    const eth = { ...dummy("eth"), isMetaMask: true };
+    const picked = pickPreferredProvider([], eth);
+    expect(picked?.name).toBe("MetaMask");
+    expect(picked?.provider).toBe(eth);
   });
 });

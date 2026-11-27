@@ -98,7 +98,7 @@ export default function EscrowsPage() {
 
       {!account && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          Connect Core Wallet to list your escrows automatically, or enter an Escrow ID above to inspect read-only.
+          Connect MetaMask to list your escrows automatically, or enter an Escrow ID above to inspect read-only.
         </div>
       )}
 

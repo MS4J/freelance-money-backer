@@ -53,7 +53,7 @@ export default function ArbitrateInboxPage() {
 
       {!account && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          Connect an arbitrator wallet with Core Wallet to see assigned disputes.
+          Connect an arbitrator wallet with MetaMask to see assigned disputes.
         </div>
       )}
 

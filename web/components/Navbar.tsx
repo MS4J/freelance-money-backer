@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ACTIVE_CHAIN_ID, LOCAL_CHAIN_ID, shortAddr } from "@/lib/config";
+import { FUJI_CHAIN_ID, shortAddr } from "@/lib/config";
 import { useWallet } from "./WalletProvider";
 
 export function Navbar() {
@@ -38,9 +38,7 @@ export function Navbar() {
             MilestoneEscrow
           </Link>
           <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-            {ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
-              ? `Localhost (${ACTIVE_CHAIN_ID})`
-              : `Fuji Testnet (${ACTIVE_CHAIN_ID})`}
+            Avalanche Fuji ({FUJI_CHAIN_ID})
           </span>
         </div>
 
@@ -79,7 +77,7 @@ export function Navbar() {
                   onClick={() => switchToFuji()}
                   className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
                 >
-                  Switch to Fuji
+                  Switch to Avalanche Fuji
                 </button>
               )}
               <button
@@ -97,7 +95,7 @@ export function Navbar() {
               disabled={isConnecting}
               className="min-h-10 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
             >
-              {isConnecting ? "Connecting..." : "Connect Core Wallet"}
+              {isConnecting ? "Connecting..." : "Connect MetaMask"}
             </button>
           )}
         </div>
@@ -108,17 +106,13 @@ export function Navbar() {
           role="alert"
           className="border-t border-red-300 bg-red-50 px-4 py-2 text-center text-sm font-medium text-red-900"
         >
-          Wrong network detected (chainId {chainId}). Write actions are blocked until you switch to{" "}
-          {ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
-            ? "Hardhat Localhost (31337)"
-            : "Avalanche Fuji (43113)"}
-          .{" "}
+          Wrong network detected (chainId {chainId}). Write actions are blocked until you switch to Avalanche Fuji C-Chain (43113).{" "}
           <button
             type="button"
             onClick={() => switchToFuji()}
             className="ml-2 underline font-semibold"
           >
-            Switch network now
+            Switch to Avalanche Fuji
           </button>
         </div>
       )}

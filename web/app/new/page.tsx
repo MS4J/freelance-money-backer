@@ -84,7 +84,7 @@ export default function NewEscrowPage() {
     setSubmitError(null);
 
     if (!account) {
-      pushToast({ tone: "warning", title: "Connect Core Wallet", detail: "Connect the client wallet first." });
+      pushToast({ tone: "warning", title: "Connect MetaMask", detail: "Connect the client wallet first." });
       return;
     }
     if (isWrongNetwork) {

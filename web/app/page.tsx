@@ -22,12 +22,19 @@ export default function HomePage() {
             Avalanche Fuji Testnet · chainId {FUJI_CHAIN_ID}
           </span>
           {health ? (
-            <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-900">
-              AI Agent online ({health.groqMode} · {health.storage})
-            </span>
+            <>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-900">
+                AI Agent: {health.groqMode} ({health.groqModel ?? "groq"})
+              </span>
+              {health.storage === "local" && (
+                <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-900">
+                  Stored locally, not on IPFS
+                </span>
+              )}
+            </>
           ) : (
             <span className="rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700">
-              Local AI agent offline (browser-only chain verification still works)
+              AI Agent offline (browser-only Fuji verification still works)
             </span>
           )}
         </div>
@@ -49,7 +56,7 @@ export default function HomePage() {
               disabled={isConnecting}
               className="min-h-11 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
             >
-              {isConnecting ? "Connecting..." : "Connect Core Wallet"}
+              {isConnecting ? "Connecting..." : "Connect MetaMask"}
             </button>
           )}
           <Link

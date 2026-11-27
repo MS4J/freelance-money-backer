@@ -1,10 +1,15 @@
 {
-  "_status": "NOT_DEPLOYED — run `npm run deploy:fuji` in /contracts (overwrites this file), or fill in by hand after a Remix deploy (see docs/REMIX_DEPLOY.md).",
   "chainId": 43113,
-  "address": null,
-  "deployTxHash": null,
-  "deployBlock": null,
-  "aiAgent": null,
-  "windows": { "review": 604800, "evidence": 172800, "voting": 259200, "grace": 259200 },
+  "network": "avalanche-fuji",
+  "address": "0x1F89e34895fE620936aA5B2a46A833978A205b49",
+  "deployTxHash": "0x95b709a1776297651f9bddc3a79518911b70f35dc99be44c5bb3a7a92884322d",
+  "deployBlock": 61736810,
+  "aiAgent": "0x3275F9E242cB235759AF9Cd3E3051607546CE7aA",
+  "windows": {
+    "review": 604800,
+    "evidence": 172800,
+    "voting": 259200,
+    "grace": 259200
+  },
   "explorerBase": "https://testnet.snowtrace.io"
 }

@@ -1,0 +1,16 @@
+# Audit Changelog (`D:\projects\freelance-escrow`)
+
+| File | What was wrong / missing | What changed | Proving test / check |
+|---|---|---|---|
+| `contracts/hardhat.config.ts` | Ignored `SNOWTRACE_API_KEY` env var | Added `process.env.SNOWTRACE_API_KEY` fallback in `etherscan.apiKey.fuji` | `npx hardhat compile` |
+| `contracts/scripts/deploy.ts` | Allowed `hardhat` network, lacked explicit `eth_chainId` check, lacked `"network": "avalanche-fuji"` and `deployment.testing.json` profile | Enforced `eth_chainId === 43113` pre-flight & pre-send, added `"network": "avalanche-fuji"`, added `DEPLOY_PROFILE=testing` -> `shared/deployment.testing.json` | Fuji deploy + `smoke.ts` |
+| `contracts/scripts/gen-wallets.ts` | Missing | Added script generating 6 test-only wallets into `.env.test` (refusing overwrite), writing `AGENT_PRIVATE_KEY` to `agent/.env` and `AI_AGENT_ADDRESS` to `contracts/.env` without printing keys | Executed on Fuji setup |
+| `contracts/scripts/fund-test-wallets.ts` | Missing | Added Fuji-guarded funding script checking deployer balance and printing explorer links | Executed on Fuji |
+| `contracts/scripts/smoke.ts` | Missing | Added read-only proof-of-deployment check verifying `eth_chainId`, receipt status, bytecode, `aiAgent()`, windows, `escrowCount()` | Executed on both Fuji deployments |
+| `contracts/scripts/flatten.sh` | Missing shell wrapper | Added bash wrapper calling `npm run flatten` | File present |
+| `agent/app/config.py`, `chain.py`, `main.py` | Allowed `31337` on startup; did not assert `eth_chainId == 43113` before agent txs; did not verify Groq model availability or return `groqModel` in `/health` | Enforced `eth_chainId == 43113` at startup & before `_send_agent_tx`; added `verify_model_available()` on startup; added `groqModel` to `HealthResponse` | `pytest tests/test_api.py` + live Fuji agent startup |
+| `agent/app/groq_client.py` | `max_tokens=1500` could truncate reasoning models; lacked `verify_model_available()` | Added `verify_model_available()`, bumped `max_tokens=2048` | `pytest tests/test_analyzer.py` (incl. live Groq injection test) |
+| `web/lib/config.ts` | Allowed `NEXT_PUBLIC_CHAIN_ID=31337` | Removed `31337` branch; locked to Avalanche Fuji (`43113` / `0xA869`) only | `npm test` + `npm run build` |
+| `web/components/WalletProvider.tsx`, `Navbar.tsx`, pages | Preferred Core Wallet / `window.avalanche` instead of MetaMask | Updated EIP-6963 `pickPreferredProvider` to prefer MetaMask (`io.metamask`), fallback to other EIP-6963 / `window.ethereum`; updated UI copy to MetaMask & `Switch to Avalanche Fuji`; added visible storage/agent badges | `web/__tests__/validation-and-roles.test.ts` (MetaMask multi-wallet test) |
+| `scripts/e2e_lifecycle.py` | Allowed `31337` / local time-skip; Scenario 4 didn't target separate `deployment.testing.json` | Hardened `eth_chainId == 43113` guard, live Groq check in Scenario 2, balance pre-check, Scenario 4 against `shared/deployment.testing.json`, total AVAX spent report | Live Fuji E2E execution |
+| `agent/app/chain.py`, `web/lib/chain.ts` | `eth_getLogs` chunk size was 2000 blocks, rejected by Avalanche Fuji public RPC (`maximum of 100 blocks`) | Reduced chunk size to `100` blocks in both Python agent and viem web client | Live Fuji `/disputes/2/1/analyze` + Fuji E2E |

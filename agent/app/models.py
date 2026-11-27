@@ -61,6 +61,7 @@ class HealthResponse(BaseModel):
     agentIsAuthorized: bool
     storage: Literal["pinata", "local"]
     groqMode: Literal["live", "mock"]
+    groqModel: str
 
 
 class PrepareRecordJsonRequest(BaseModel):

@@ -1,0 +1,15 @@
+{
+  "chainId": 43113,
+  "network": "avalanche-fuji",
+  "address": "0x6305730e8f2F2d3116465b08F5F38d5EC841cB0f",
+  "deployTxHash": "0xd55f4370d10d5ca07317cc9c1a4cc378b6b9423c87b58e3e00df2abf36075c30",
+  "deployBlock": 61736824,
+  "aiAgent": "0x3275F9E242cB235759AF9Cd3E3051607546CE7aA",
+  "windows": {
+    "review": 300,
+    "evidence": 120,
+    "voting": 600,
+    "grace": 300
+  },
+  "explorerBase": "https://testnet.snowtrace.io"
+}
