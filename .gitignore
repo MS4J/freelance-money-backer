@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+!.env.test.example
+.env.test
 
 # deps / build
 node_modules/
@@ -12,3 +14,17 @@ coverage/
 coverage.json
 gas-report.txt
 contracts/FreelanceEscrow.flat.sol
+
+# python / agent
+.venv/
+agent/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+agent/.local_store/
+.local_store/
+
+# web / next.js
+web/.next/
+web/out/
+web/.env.local

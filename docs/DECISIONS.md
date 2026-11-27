@@ -29,3 +29,15 @@ Ambiguities in the Phase 1 prompt and how they were resolved (simplest safe opti
 | 23 | Hardhat version | Hardhat 2.x + toolbox 5 (CommonJS TypeScript). | Mature, matches the prompt's toolbox; Hardhat 3 changed the plugin model. |
 | 24 | `evidenceWindow`-only dispute | If only the opener submits evidence, voting opens at `evidenceDeadline`. | As specified. |
 | 25 | Testnet only | Config has `hardhat` and `fuji` only; `deploy.ts` refuses any other network. | Rule 3. |
+
+# Design decisions (Phase 2)
+
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| 26 | **Adherence to 3-arg `anchorRoot` ABI** | `agent/app/chain.py` calls `anchorRoot(uint256 escrowId, uint8 index, bytes32 root)` rather than a 2-arg `(bytes32 id, bytes32 root)` form. | Phase 2 Rule 1 makes the deployed ABI (`shared/FreelanceEscrow.abi.json`) the source of truth; the 3-arg form prevents a compromised agent key from pre-anchoring party record IDs (Decision #1). |
+| 27 | **Evidence & AI brief CID discovery** | Both `agent/app/chain.py` and `web/lib/chain.ts` resolve `evidenceClientCid`, `evidenceFreelancerCid`, and `briefCid` from chunked `EvidenceSubmitted` and `AIBriefAttached` logs starting at `deployBlock` (2,000-block chunks). | `Dispute` storage on-chain stores roots/booleans rather than CID strings to save gas, so event logs are the canonical CID source. |
+| 28 | **LocalStorage working vs original** | `LocalStorage` writes immutable bytes to `originals/<sha256>` and mutable platform copies to `working/<sha256>`. | Mirrors how a centralized server could alter its working copy while `verifyRoot` against the on-chain root detects exact-line tampering. |
+| 29 | **Pure `viem` Merkle in `/web`** | `web/lib/merkle.ts` implements `shared/MERKLE_SPEC.md` using only `viem` (`keccak256`, `encodeAbiParameters`, `concat`, `toBytes`). | Keeps `/web` on one chain library (`viem`) with zero `ethers` bundle overhead, while passing 100% of `shared/merkle.vectors.json`. |
+| 30 | **Agent-free `/verify` route** | `/verify` runs Merkle hashing and `verifyRoot` / `getAnchor` in-browser against Fuji RPC without calling `/agent`. | Ensures trust verification works even if the local FastAPI agent is offline or blocked by HTTPS→localhost mixed-content rules. |
+| 31 | **E2E fallback timing helper** | `scripts/e2e_lifecycle.py` uses `evm_increaseTime` when `chainId == 31337` and real `time.sleep` when `chainId == 43113` (for Fuji testing-profile windows). | Lets the exact same script run fast locally and run unmodified against Fuji testnet. |
+
