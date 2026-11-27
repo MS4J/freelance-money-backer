@@ -1,0 +1,14 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# deps / build
+node_modules/
+artifacts/
+cache/
+typechain-types/
+coverage/
+coverage.json
+gas-report.txt
+contracts/FreelanceEscrow.flat.sol

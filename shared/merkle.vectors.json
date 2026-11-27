@@ -1,0 +1,254 @@
+{
+  "spec": "shared/MERKLE_SPEC.md",
+  "version": 1,
+  "hash": "keccak256",
+  "note": "Use input_hex as the source of truth. leaf=keccak256(0x00||u32be(i)||line), node=keccak256(0x01||L||R), root=keccak256(0x02||u32be(n)||treeRoot)",
+  "vectors": [
+    {
+      "name": "empty_file",
+      "description": "Zero bytes -> 0 lines, treeRoot = 32 zero bytes",
+      "input_utf8": "",
+      "input_hex": "0x",
+      "lineCount": 0,
+      "lines_hex": [],
+      "leaves": [],
+      "treeRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "root": "0x7c2a7bb6ca193cf4d5c7a14798b7a61013966abf2fbe45d76bd599d70f0a8f04"
+    },
+    {
+      "name": "single_line",
+      "description": "One line, no trailing newline",
+      "input_utf8": "hello world",
+      "input_hex": "0x68656c6c6f20776f726c64",
+      "lineCount": 1,
+      "lines_hex": [
+        "0x68656c6c6f20776f726c64"
+      ],
+      "leaves": [
+        "0xa8db1c419d33629c36919ab43ab52488206362fbee894253520d3cbb305e3bb5"
+      ],
+      "treeRoot": "0xa8db1c419d33629c36919ab43ab52488206362fbee894253520d3cbb305e3bb5",
+      "root": "0x74903eb24a77af6c6ebe7931ed1ed862f55ad8cfec03b20fd22cfb57095c6ae0"
+    },
+    {
+      "name": "two_lines",
+      "description": "Two lines -> one internal node",
+      "input_utf8": "line one\nline two",
+      "input_hex": "0x6c696e65206f6e650a6c696e652074776f",
+      "lineCount": 2,
+      "lines_hex": [
+        "0x6c696e65206f6e65",
+        "0x6c696e652074776f"
+      ],
+      "leaves": [
+        "0x23df7a93091f018d9f63067b7cdec7e6f78a55725d66253cba16ecab0c02b9f2",
+        "0x477eddf0deaec0e6f865f0de678f409f45d055a72f4d92ceafd7dc03ea4aff5f"
+      ],
+      "treeRoot": "0x338613133a0d43f4a5224068e3b8f092266f6491b878416108536b302f9b1222",
+      "root": "0x48bb1ae571ad255972ce9533717cff939f1c0800008c31ded0d90efe45fb228c"
+    },
+    {
+      "name": "three_lines_odd_promotion",
+      "description": "Third leaf promoted unchanged to the next level",
+      "input_utf8": "alpha\nbeta\ngamma",
+      "input_hex": "0x616c7068610a626574610a67616d6d61",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x616c706861",
+        "0x62657461",
+        "0x67616d6d61"
+      ],
+      "leaves": [
+        "0x1558fbc626244dae16b0a7bda8f14d4a53dc39d0ceb664c5f8eebfee94dced2e",
+        "0xce19892f5e0c6ee9474ee145aee492e55b71d6115a7ae321d9a6f8446bb0483b",
+        "0x50d6b35f59154b58576739fc2fa67afa39853d2d4bb98aa2acc860b9edb21d00"
+      ],
+      "treeRoot": "0x80ea217d8356eedc7126b67645bb16e1d7b650ce9f54fff32590629d4254926e",
+      "root": "0xbd718f5ef71cbf99f2e31633ab3d608485f9c6908adf7ad4e66c2eb40e99d994"
+    },
+    {
+      "name": "unicode_line",
+      "description": "Multi-byte UTF-8 (Urdu, emoji, accents) hashed as raw bytes",
+      "input_utf8": "Payment: 200 USD ✓\nفری لانسر — Lahore 🇵🇰\nnaïve café",
+      "input_hex": "0x5061796d656e743a203230302055534420e29c930ad981d8b1db8c20d984d8a7d986d8b3d8b120e28094204c61686f726520f09f87b5f09f87b00a6e61c3af766520636166c3a9",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x5061796d656e743a203230302055534420e29c93",
+        "0xd981d8b1db8c20d984d8a7d986d8b3d8b120e28094204c61686f726520f09f87b5f09f87b0",
+        "0x6e61c3af766520636166c3a9"
+      ],
+      "leaves": [
+        "0x1928fba7b144cef8b6d1c295b981d7b069a123a9edd2d3e53df76636279e522f",
+        "0x601e4db826029a336d08566bec940f7b94f64db2679046e4d1bd10289e6b9da1",
+        "0xa8168f65b25cec09d93d02d6c2b6dad9d3e6ee82971a0d6b7b89baae6ad55c21"
+      ],
+      "treeRoot": "0x41dc1324d7fbfd331bc3c72b68aefa801d34015b76b6db0faf5fa288ae656280",
+      "root": "0xfb79eb2f30d7658579a20cffb4d5138c2e1370a63ba924e44bfc4aa86ebc4c54"
+    },
+    {
+      "name": "empty_middle_line",
+      "description": "Empty lines are kept as empty leaves",
+      "input_utf8": "first\n\nthird",
+      "input_hex": "0x66697273740a0a7468697264",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x6669727374",
+        "0x",
+        "0x7468697264"
+      ],
+      "leaves": [
+        "0xb9d5c444f8af1b9901ba9621950781f678da24e6dbdd157e10e621146ddd1265",
+        "0x4fbe47914a102ae6561597c95ab95819ddfd6b18c7abc3004c099aeaed2234b4",
+        "0x4c40a86273bb333f17133515bbce90938eda979641d82fd5ba3f04e67db11a4c"
+      ],
+      "treeRoot": "0xd94c6d3b546743d99319023fb246cd386c4a9466e82e6ad07f707ba196f0bec0",
+      "root": "0x7bfe12d306166e12506c342a730099a837f9c6fe671596910dad11530a70f657"
+    },
+    {
+      "name": "crlf_input",
+      "description": "CRLF normalized to LF; same root as trailing_newline",
+      "input_utf8": "a\r\nb\r\nc\r\n",
+      "input_hex": "0x610d0a620d0a630d0a",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x61",
+        "0x62",
+        "0x63"
+      ],
+      "leaves": [
+        "0x272571b6f7417037697a1f95ee129d4d00ef78d99c10bea38ba11157512a5275",
+        "0x45c5b91bbd130c004e8eb007490aeacb47046eb296789d3f46c4cabf3af6fd9e",
+        "0x2072a01138e3e8ad8a8ef2f193d5eef3e8fd75016cf8917db6ca7c3ec7d10e5c"
+      ],
+      "treeRoot": "0x22bbe43282104c860fb9151a5173e19727310634d6d3c6f6b6270cd887668aa9",
+      "root": "0x84c5c69a368531d7c0b2f836500dfa6c4d73d3725c207bec2d5e808fe208a81a"
+    },
+    {
+      "name": "trailing_newline",
+      "description": "Exactly one trailing LF removed; same root as no_trailing_newline",
+      "input_utf8": "a\nb\nc\n",
+      "input_hex": "0x610a620a630a",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x61",
+        "0x62",
+        "0x63"
+      ],
+      "leaves": [
+        "0x272571b6f7417037697a1f95ee129d4d00ef78d99c10bea38ba11157512a5275",
+        "0x45c5b91bbd130c004e8eb007490aeacb47046eb296789d3f46c4cabf3af6fd9e",
+        "0x2072a01138e3e8ad8a8ef2f193d5eef3e8fd75016cf8917db6ca7c3ec7d10e5c"
+      ],
+      "treeRoot": "0x22bbe43282104c860fb9151a5173e19727310634d6d3c6f6b6270cd887668aa9",
+      "root": "0x84c5c69a368531d7c0b2f836500dfa6c4d73d3725c207bec2d5e808fe208a81a"
+    },
+    {
+      "name": "no_trailing_newline",
+      "description": "Reference for the two cases above",
+      "input_utf8": "a\nb\nc",
+      "input_hex": "0x610a620a63",
+      "lineCount": 3,
+      "lines_hex": [
+        "0x61",
+        "0x62",
+        "0x63"
+      ],
+      "leaves": [
+        "0x272571b6f7417037697a1f95ee129d4d00ef78d99c10bea38ba11157512a5275",
+        "0x45c5b91bbd130c004e8eb007490aeacb47046eb296789d3f46c4cabf3af6fd9e",
+        "0x2072a01138e3e8ad8a8ef2f193d5eef3e8fd75016cf8917db6ca7c3ec7d10e5c"
+      ],
+      "treeRoot": "0x22bbe43282104c860fb9151a5173e19727310634d6d3c6f6b6270cd887668aa9",
+      "root": "0x84c5c69a368531d7c0b2f836500dfa6c4d73d3725c207bec2d5e808fe208a81a"
+    },
+    {
+      "name": "only_newline",
+      "description": "A single LF is ONE empty line (file is not zero characters)",
+      "input_utf8": "\n",
+      "input_hex": "0x0a",
+      "lineCount": 1,
+      "lines_hex": [
+        "0x"
+      ],
+      "leaves": [
+        "0xc41589e7559804ea4a2080dad19d876a024ccb05117835447d72ce08c1d020ec"
+      ],
+      "treeRoot": "0xc41589e7559804ea4a2080dad19d876a024ccb05117835447d72ce08c1d020ec",
+      "root": "0x20de340c2cf7184f145e0ae48cda90947083b3c4180b0576fe1b56fc6e9d75f1"
+    },
+    {
+      "name": "double_trailing_newline",
+      "description": "Only one trailing LF removed -> last line is empty",
+      "input_utf8": "a\n\n",
+      "input_hex": "0x610a0a",
+      "lineCount": 2,
+      "lines_hex": [
+        "0x61",
+        "0x"
+      ],
+      "leaves": [
+        "0x272571b6f7417037697a1f95ee129d4d00ef78d99c10bea38ba11157512a5275",
+        "0x4fbe47914a102ae6561597c95ab95819ddfd6b18c7abc3004c099aeaed2234b4"
+      ],
+      "treeRoot": "0x3d0f00a5fd7c8c5353a69e6c9695eed0d011ce859f351a43a390a07ccfedf343",
+      "root": "0xb6c2882d986c201b5c5d8909f7243de1651f21f6cdc440407b9e66b9c0708d5e"
+    },
+    {
+      "name": "bare_cr_kept",
+      "description": "A CR not followed by LF is part of the line",
+      "input_utf8": "a\rb\nc",
+      "input_hex": "0x610d620a63",
+      "lineCount": 2,
+      "lines_hex": [
+        "0x610d62",
+        "0x63"
+      ],
+      "leaves": [
+        "0xde58f99a0e4bb0c5c5fcd46d51eecf8298b7dd14ef44b5c768b8848c01441851",
+        "0xf4e73129d272efae5187d0bec09de9975ea98525146b64a9889854dad1ab5b41"
+      ],
+      "treeRoot": "0x749de296635544f31ba427de763bc07953ab0390ed5e6fcfcbfa2b1ca13d4e76",
+      "root": "0xf6c8a0090de65c0d559e9ab5910a89062df93be99c6177fda3c431fc09be8f52"
+    },
+    {
+      "name": "five_lines_multi_level",
+      "description": "Odd promotion across two levels",
+      "input_utf8": "1\n2\n3\n4\n5",
+      "input_hex": "0x310a320a330a340a35",
+      "lineCount": 5,
+      "lines_hex": [
+        "0x31",
+        "0x32",
+        "0x33",
+        "0x34",
+        "0x35"
+      ],
+      "leaves": [
+        "0xefbac8b5e48a6621baecc485fe2fd6db91286d4427991e7d3ba729b04e7e7582",
+        "0x45d940ecb1086b46cbb4f41a0ba8e6c26aef2d363b296faeb1e75aa450e321d0",
+        "0x40f0dfa4bc8fd589116d93d8d7fa1e960ff977cfdc6ba17ca29b7566b6d8a721",
+        "0xbb5d59ce8576141ed8317cd3d7b15a81f8449d5786c1666672be972b143e997f",
+        "0x42dc6fe3476e1346a832e4a870d0bb1e2667a2a9bcc65769e4f1d0a6433ba9d2"
+      ],
+      "treeRoot": "0x73ceb729a15dac551282b8983751059b925b6d28908da58ea10e4197f829b3a8",
+      "root": "0x30d074dc6b21e0384cada36ea20bfb9d990bf95230f7936a75fb1c6b15803b44"
+    },
+    {
+      "name": "jsonl_activity_log",
+      "description": "Activity log, one JSON event per line, hashed verbatim",
+      "input_utf8": "{\"t\":1700000000,\"actor\":\"freelancer\",\"event\":\"submit\",\"milestone\":0}\n{\"t\":1700000100,\"actor\":\"client\",\"event\":\"dispute\",\"milestone\":0}\n",
+      "input_hex": "0x7b2274223a313730303030303030302c226163746f72223a22667265656c616e636572222c226576656e74223a227375626d6974222c226d696c6573746f6e65223a307d0a7b2274223a313730303030303130302c226163746f72223a22636c69656e74222c226576656e74223a2264697370757465222c226d696c6573746f6e65223a307d0a",
+      "lineCount": 2,
+      "lines_hex": [
+        "0x7b2274223a313730303030303030302c226163746f72223a22667265656c616e636572222c226576656e74223a227375626d6974222c226d696c6573746f6e65223a307d",
+        "0x7b2274223a313730303030303130302c226163746f72223a22636c69656e74222c226576656e74223a2264697370757465222c226d696c6573746f6e65223a307d"
+      ],
+      "leaves": [
+        "0xb3b55c4f9b85579181f5f9c044cfe3e30c17a31720dad3a83b48a69fcd021c25",
+        "0x928fd35d06c1aebf66cb649afcec016ed76508cc053e484f53ccadbcd9aa919f"
+      ],
+      "treeRoot": "0x579ea42a51d37670f88e6df14ea11286e7057fbb373339a1da0700979a2db3ae",
+      "root": "0x9a308ca5c1f5387ad4527fa391ec77448569c4b7320774d938edf6826b897cd6"
+    }
+  ]
+}

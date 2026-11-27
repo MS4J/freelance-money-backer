@@ -1,0 +1,31 @@
+# Design decisions (Phase 1)
+
+Ambiguities in the Phase 1 prompt and how they were resolved (simplest safe option).
+
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| 1 | **`anchorRoot` signature** | **Deviation:** `anchorRoot(uint256 escrowId, uint8 index, bytes32 root) returns (bytes32 id)`; the contract derives `id = recordId(escrowId, AIActionLog, index)` itself. `verifyRoot(bytes32 id, bytes32 root)` and `getAnchor(bytes32 id)` are unchanged. | With a free-form `bytes32 id`, a compromised agent key could pre-anchor an id reserved for a party (e.g. `recordId(1, Delivery, 0)`). Anchors are write-once, so the freelancer's `submitMilestone` would revert forever and the client could then reclaim the funds via `claimMissedDeadline` — a fund-loss vector. Deriving the id on-chain confines the agent to its own namespace. **Phase 2 must call the 3-argument form.** |
+| 2 | Escrow ids | Start at 1; `escrowCount()` = number created. `0` is never a valid id. | Lets `status == None` mean "does not exist". |
+| 3 | Zero roots | All anchored roots must be non-zero (`ZeroRoot`). | A Merkle-spec root is never zero; zero is used to mean "no anchor". |
+| 4 | Anchor existence | `verifyRoot` checks `anchoredBy != 0`, so `verifyRoot(unknownId, 0x0)` is `false`. | Prevents a false positive on empty storage. |
+| 5 | Voting deadline | Set eagerly: at `openDispute` `votingOpensAt = evidenceDeadline`, `votingDeadline = votingOpensAt + votingWindow`; reset to `now`/`now + votingWindow` when both parties submit early, and again on re-vote. | Simpler than lazy initialization; same semantics. |
+| 6 | Who can submit evidence | `submitEvidence` accepts either party but each side only once (the opener has already submitted, so effectively "the other party"). | Write-once per side, matches the anchor model. |
+| 7 | Late milestone submission | Allowed after the deadline as long as the client has not called `claimMissedDeadline`. | Client keeps the choice; no funds can be frozen. |
+| 8 | `claimMissedDeadline` result | All Pending milestones → Refunded; escrow → Completed if the freelancer was ever paid anything (`paidToFreelancer > 0`), else Cancelled. Does **not** increment `completedContracts`. | Matches the prompt; reputation shouldn't reward a missed deadline. |
+| 9 | Reputation "won/lost" | Release → freelancer won, client lost. Refund → client won, freelancer lost. Split → neither (even though the odd wei goes to the client). | Prompt: freelancer wins iff > 50%. Using the outcome avoids the odd-wei edge case. |
+| 10 | `milestonesPaid` / `totalEarned` | Incremented on approve, review-timeout claim, and any ruling where the freelancer receives > 0 (Release or Split). | Counts actual payouts. |
+| 11 | `completedContracts` | +1 for both client and freelancer when every milestone is final via approve/claim/ruling. | Simple, symmetric. |
+| 12 | `disputesOpened` | +1 for whoever opens the dispute. | — |
+| 13 | Extra event `PaymentDeferred(to, amount)` | Emitted when a push payment fails and is credited to `pendingWithdrawals`. | Lets the UI tell the user to call `withdraw()`. Not a new feature, just observability. |
+| 14 | `EscrowCreated` includes `arbitrators[3]` | Added to the event. | Arbitrators are not in `userEscrows`; the dashboard can discover their cases from logs. |
+| 15 | `MilestoneReleased.reason` | `enum ReleaseReason { ClientApproved, ReviewTimeout }`. | Cheaper than a string. |
+| 16 | `getVotes` | Returns `(Outcome[3] votes, uint8 round)` for the current round, indexed like `getArbitrators`. | Round number is needed to interpret cleared votes. |
+| 17 | Plain AVAX transfers | No `receive`/`fallback`: direct sends revert. | Keeps the balance invariant exact. |
+| 18 | Windows must be > 0 | Constructor reverts `InvalidWindow` on zero; zero agent reverts `ZeroAddress`. | Zero windows would break dispute timing. |
+| 19 | Odd-wei Split | Freelancer gets `amount / 2`, client gets `amount - amount / 2` (client gets the extra wei). | As specified; no dust is lost. |
+| 20 | Merkle: `"\n"` | One empty line, not zero lines. Only a zero-byte file has 0 lines. | Literal reading of "a file with zero characters has 0 lines" plus the normalization steps. |
+| 21 | Merkle: lone `CR` | Kept as part of the line; only `CRLF` is normalized. | Prompt says convert `\r\n` only. |
+| 22 | Merkle: hashing on bytes | Reference impl splits raw bytes, not decoded strings; BOM kept. | Guarantees byte-exact parity in Python/JS. |
+| 23 | Hardhat version | Hardhat 2.x + toolbox 5 (CommonJS TypeScript). | Mature, matches the prompt's toolbox; Hardhat 3 changed the plugin model. |
+| 24 | `evidenceWindow`-only dispute | If only the opener submits evidence, voting opens at `evidenceDeadline`. | As specified. |
+| 25 | Testnet only | Config has `hardhat` and `fuji` only; `deploy.ts` refuses any other network. | Rule 3. |

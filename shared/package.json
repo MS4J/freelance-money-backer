@@ -1,0 +1,10 @@
+{
+  "name": "@freelance-escrow/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared ABI, deployment info and Merkle reference implementation",
+  "main": "merkle.ts",
+  "dependencies": {
+    "ethers": "^6.13.0"
+  }
+}
