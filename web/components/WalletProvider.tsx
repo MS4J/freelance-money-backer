@@ -15,7 +15,7 @@ import {
   type Hex,
 } from "viem";
 import {
-  FUJI_CHAIN_ID,
+  ACTIVE_CHAIN_ID,
   FUJI_RPC_URL,
   EXPLORER_BASE,
   fujiChain,
@@ -148,13 +148,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const switchToFuji = useCallback(async () => {
     const prov = selected?.provider;
     if (!prov) return;
-    const hexChain = `0x${FUJI_CHAIN_ID.toString(16)}`;
+    const hexChain = `0x${ACTIVE_CHAIN_ID.toString(16)}`;
     try {
       await prov.request({
         method: "wallet_switchEthereumChain",
         params: [{ chainId: hexChain }],
       });
-      setChainId(FUJI_CHAIN_ID);
+      setChainId(ACTIVE_CHAIN_ID);
     } catch (err: any) {
       if (err?.code === 4902 || String(err?.message || "").includes("Unrecognized chain")) {
         await prov.request({
@@ -162,14 +162,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           params: [
             {
               chainId: hexChain,
-              chainName: "Avalanche Fuji C-Chain",
+              chainName: fujiChain.name,
               nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
               rpcUrls: [FUJI_RPC_URL],
               blockExplorerUrls: [EXPLORER_BASE],
             },
           ],
         });
-        setChainId(FUJI_CHAIN_ID);
+        setChainId(ACTIVE_CHAIN_ID);
       } else {
         throw err;
       }
@@ -182,7 +182,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       pushToast({
         tone: "warning",
         title: "Core Wallet not detected",
-        detail: "Install Core Wallet (or an EIP-6963 wallet) to sign Fuji transactions.",
+        detail: "Install Core Wallet (or an EIP-6963 wallet) to sign transactions.",
       });
       return;
     }
@@ -197,7 +197,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const cid = parseInt(cidHex, 16);
       setAccount(accs?.[0] ? (accs[0] as Address) : undefined);
       setChainId(cid);
-      if (cid !== FUJI_CHAIN_ID) {
+      if (cid !== ACTIVE_CHAIN_ID) {
         await switchToFuji();
       }
     } catch (err) {
@@ -216,7 +216,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isWrongNetwork = Boolean(
-    account && chainId !== undefined && chainId !== FUJI_CHAIN_ID
+    account && chainId !== undefined && chainId !== ACTIVE_CHAIN_ID
   );
 
   const sendContractTx = useCallback(
@@ -230,7 +230,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         throw new Error("Connect Core Wallet before submitting transactions.");
       }
       if (isWrongNetwork) {
-        throw new Error("Wrong network: switch your wallet to Avalanche Fuji (43113).");
+        throw new Error(`Wrong network: switch your wallet to ${fujiChain.name} (${ACTIVE_CHAIN_ID}).`);
       }
       const address = requireContractAddress();
       const walletClient = createWalletClient({

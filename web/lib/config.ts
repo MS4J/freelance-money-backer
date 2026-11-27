@@ -1,25 +1,42 @@
 import { defineChain, formatEther, type Address } from "viem";
 
 export const FUJI_CHAIN_ID = 43113;
+export const LOCAL_CHAIN_ID = 31337;
+
+const rawChainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || FUJI_CHAIN_ID);
+if (rawChainId !== FUJI_CHAIN_ID && rawChainId !== LOCAL_CHAIN_ID) {
+  throw new Error(
+    `Unsupported chainId ${rawChainId}: testnet (43113) or local Hardhat (31337) only.`
+  );
+}
+export const ACTIVE_CHAIN_ID = rawChainId;
+
+export const FUJI_RPC_URL =
+  process.env.NEXT_PUBLIC_FUJI_RPC_URL ||
+  (ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
+    ? "http://127.0.0.1:8545"
+    : "https://api.avax-test.network/ext/bc/C/rpc");
+
+export const EXPLORER_BASE = (
+  process.env.NEXT_PUBLIC_EXPLORER_BASE || "https://testnet.snowtrace.io"
+).replace(/\/+$/, "");
 
 export const fujiChain = defineChain({
-  id: FUJI_CHAIN_ID,
-  name: "Avalanche Fuji C-Chain",
+  id: ACTIVE_CHAIN_ID,
+  name:
+    ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
+      ? "Hardhat Localhost"
+      : "Avalanche Fuji C-Chain",
   nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
   rpcUrls: {
     default: {
-      http: [
-        process.env.NEXT_PUBLIC_FUJI_RPC_URL ||
-          "https://api.avax-test.network/ext/bc/C/rpc",
-      ],
+      http: [FUJI_RPC_URL],
     },
   },
   blockExplorers: {
     default: {
       name: "Snowtrace Testnet",
-      url: (
-        process.env.NEXT_PUBLIC_EXPLORER_BASE || "https://testnet.snowtrace.io"
-      ).replace(/\/+$/, ""),
+      url: EXPLORER_BASE,
     },
   },
   testnet: true,
@@ -28,14 +45,6 @@ export const fujiChain = defineChain({
 export const CONTRACT_ADDRESS = (
   process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || ""
 ).trim() as Address | "";
-
-export const FUJI_RPC_URL =
-  process.env.NEXT_PUBLIC_FUJI_RPC_URL ||
-  "https://api.avax-test.network/ext/bc/C/rpc";
-
-export const EXPLORER_BASE = (
-  process.env.NEXT_PUBLIC_EXPLORER_BASE || "https://testnet.snowtrace.io"
-).replace(/\/+$/, "");
 
 export const AGENT_URL = (
   process.env.NEXT_PUBLIC_AGENT_URL || "http://localhost:8000"

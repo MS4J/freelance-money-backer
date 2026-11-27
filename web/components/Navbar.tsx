@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FUJI_CHAIN_ID, shortAddr } from "@/lib/config";
+import { ACTIVE_CHAIN_ID, LOCAL_CHAIN_ID, shortAddr } from "@/lib/config";
 import { useWallet } from "./WalletProvider";
 
 export function Navbar() {
@@ -38,7 +38,9 @@ export function Navbar() {
             MilestoneEscrow
           </Link>
           <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-            Fuji Testnet ({FUJI_CHAIN_ID})
+            {ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
+              ? `Localhost (${ACTIVE_CHAIN_ID})`
+              : `Fuji Testnet (${ACTIVE_CHAIN_ID})`}
           </span>
         </div>
 
@@ -106,13 +108,17 @@ export function Navbar() {
           role="alert"
           className="border-t border-red-300 bg-red-50 px-4 py-2 text-center text-sm font-medium text-red-900"
         >
-          Wrong network detected (chainId {chainId}). Write actions are blocked until you switch to Avalanche Fuji (43113).{" "}
+          Wrong network detected (chainId {chainId}). Write actions are blocked until you switch to{" "}
+          {ACTIVE_CHAIN_ID === LOCAL_CHAIN_ID
+            ? "Hardhat Localhost (31337)"
+            : "Avalanche Fuji (43113)"}
+          .{" "}
           <button
             type="button"
             onClick={() => switchToFuji()}
             className="ml-2 underline font-semibold"
           >
-            Switch to Fuji now
+            Switch network now
           </button>
         </div>
       )}
