@@ -91,8 +91,15 @@ describe("Merkle spec (shared/merkle.ts)", () => {
   });
 
   it("on-chain: anchored vector root verifies; one-line-changed variant does not", async () => {
-    const [, agent, client, freelancer, a1, a2, a3] = await ethers.getSigners();
-    const escrow: any = await (await ethers.getContractFactory("FreelanceEscrow")).deploy(agent.address, 600, 120, 600, 300);
+    const [, agent, treasury, client, freelancer, a1, a2, a3] = await ethers.getSigners();
+    const escrow: any = await (await ethers.getContractFactory("FreelanceEscrow")).deploy(
+      agent.address,
+      treasury.address,
+      [600, 600, 600, 600, 120, 600, 300],
+      2,
+      200,
+      50
+    );
     const v = byName("jsonl_activity_log");
     const now = await time.latest();
     await escrow

@@ -1,6 +1,7 @@
 {
-  "name": "freelance-escrow-web",
-  "version": "1.0.0",
+  "name": "freelance-money-backer-web",
+  "version": "2.0.0",
+  "description": "Freelance Money Backer — non-custodial milestone escrow dashboard on Avalanche Fuji",
   "private": true,
   "scripts": {
     "dev": "next dev",

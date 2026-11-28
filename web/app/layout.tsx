@@ -27,9 +27,9 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "MilestoneEscrow | Avalanche Fuji Escrow & Audit Terminal",
+  title: "Freelance Money Backer | Avalanche Fuji Milestone Escrow",
   description:
-    "Milestone-based freelance escrow on Avalanche Fuji with line-level Merkle tamper detection, advisory Groq AI, and 2-of-3 human arbitration.",
+    "Freelance Money Backer holds the client's money in a smart contract on Avalanche Fuji and releases it milestone by milestone, with tamper-proof records and 2-of-3 human arbitration.",
 };
 
 export const viewport: Viewport = {
@@ -68,8 +68,8 @@ export default function RootLayout({
                 </main>
                 <footer className="border-t border-[var(--border-ink)] px-5 py-4 font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--muted-on-dark)] md:px-10">
                   <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
-                    <span>AVALANCHE FUJI TESTNET // CHAIN 43113</span>
-                    <span>NATIVE AVAX · AI AGENT STRICTLY ADVISORY</span>
+                    <span>FREELANCE MONEY BACKER // AVALANCHE FUJI TESTNET (43113)</span>
+                    <span>NON-CUSTODIAL SMART CONTRACT · HUMANS DECIDE DISPUTES</span>
                   </div>
                 </footer>
               </div>

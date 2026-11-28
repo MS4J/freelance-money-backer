@@ -1,4 +1,4 @@
-"""Dispute analysis pipeline: integrity gate first, Groq advisory brief, on-chain anchor."""
+"""Dispute analysis pipeline: integrity gate first, revision history + missing-evidence awareness, Groq brief, on-chain anchor."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from typing import Any
 from app.groq_client import GroqAnalyzerClient
 from app.merkle import (
     ZERO32,
+    build_leaves,
     build_manifest,
     compute_root,
-    build_leaves,
     locate_tamper,
     normalize_lines,
 )
@@ -32,9 +32,12 @@ RECORD_KIND_NAMES = {
     3: "EvidenceFreelancer",
     4: "AIBrief",
     5: "AIActionLog",
+    6: "RevisionRequest",
+    7: "Settlement",
 }
 
-MILESTONE_DISPUTED = 3
+# Contract v2 MilestoneStatus: 0 Pending, 1 Submitted, 2 RevisionRequested, 3 Approved, 4 Disputed, 5 Resolved, 6 Refunded
+MILESTONE_DISPUTED = 4
 
 
 class ConflictError(ValueError):
@@ -80,22 +83,24 @@ def render_brief_markdown(
     milestone: int,
     brief: DisputeBrief,
 ) -> str:
-    """Render brief as line-oriented markdown + JSON trailer for Merkle anchoring."""
+    """Render brief as line-oriented markdown + JSON trailer for fingerprinting."""
     lines = [
-        f"# AI Advisory Brief — Escrow #{escrow_id}, Milestone #{milestone + 1}",
+        f"# Freelance Money Backer — AI Advisory Brief (Escrow #{escrow_id}, Milestone #{milestone + 1})",
         "Disclaimer: Advisory only; human arbitrators decide.",
+        f"Provider: {brief.provider} | Model: {brief.model or 'unknown'}",
         f"Recommendation: {brief.recommendation} (confidence {brief.confidence:.2f})",
         f"Suspected Manipulation: {'YES' if brief.suspected_manipulation.detected else 'NO'} — {brief.suspected_manipulation.note}",
-        "",
-        "## Tamper Findings",
     ]
+    if brief.missing_evidence_note:
+        lines.append(f"Missing Evidence: {brief.missing_evidence_note}")
+    lines.extend(["", "## Tamper Findings"])
     if brief.tamper_findings:
         for tf in brief.tamper_findings:
             lines.append(
                 f"- [{tf.recordKind}] cid={tf.cid} line={tf.firstDifferingLine} reason={tf.reason}"
             )
     else:
-        lines.append("- None (all checked records verified against on-chain anchors)")
+        lines.append("- None (all checked records verified against on-chain fingerprints)")
 
     lines.extend(["", "## Criteria"])
     for c in brief.criteria:
@@ -139,12 +144,6 @@ class DisputeAnalyzer:
         index: int,
         cid: str | None,
     ) -> tuple[str | None, TamperFinding | None]:
-        """Integrity gate for a single record.
-
-        Returns `(verified_utf8_text, None)` when verified against the on-chain root,
-        or `(None, TamperFinding)` when verification fails. Returns `(None, None)` if
-        the record was never submitted/anchored.
-        """
         if not cid:
             return None, None
 
@@ -169,7 +168,6 @@ class DisputeAnalyzer:
         if self.chain.verify_root(rec_id, computed):
             return raw_bytes.decode("utf-8", errors="replace"), None
 
-        # Failed on-chain check: attempt tamper localization via stored manifest.
         manifest: dict[str, Any] | None = None
         meta = self.storage.get_anchor_meta(escrow_id, kind, index)
         manifest_cid = (meta or {}).get("manifestCid") or (
@@ -203,7 +201,7 @@ class DisputeAnalyzer:
             recordId=rec_id,
             cid=cid,
             reason=(
-                f"Root mismatch against on-chain anchor ({loc.get('reason', 'unverified')}); "
+                f"Fingerprint mismatch against on-chain record ({loc.get('reason', 'unverified')}); "
                 "excluded from AI analysis — arbitrators should distrust this record."
             ),
         )
@@ -213,7 +211,9 @@ class DisputeAnalyzer:
         action_events: list[dict[str, Any]] = []
 
         def log_event(event: str, **extra: Any) -> None:
-            action_events.append({"t": int(time.time()), "escrowId": escrow_id, "milestone": milestone, "event": event, **extra})
+            action_events.append(
+                {"t": int(time.time()), "escrowId": escrow_id, "milestone": milestone, "event": event, **extra}
+            )
 
         # 1. Read chain state & check eligibility
         self.tracker.add(escrow_id, milestone, "read_chain", "running", "Reading escrow, milestone, and dispute state from Fuji.")
@@ -228,16 +228,32 @@ class DisputeAnalyzer:
             raise ConflictError(f"AI brief already attached for escrow {escrow_id}, milestone {milestone}.")
 
         cids = self.chain.get_evidence_and_brief_cids(escrow_id, milestone)
-        log_event("read_chain", specCid=escrow["specCid"], deliverableCid=ms["deliverableCid"])
-        self.tracker.add(escrow_id, milestone, "read_chain", "done", "On-chain dispute state and record CIDs loaded.")
+        rev_count = int(ms.get("revisionCount", 0))
+        latest_delivery_idx = milestone * 3 + rev_count
 
-        # 2. Integrity gate BEFORE passing any text to Groq
-        self.tracker.add(escrow_id, milestone, "integrity_gate", "running", "Verifying spec, deliverable, and party evidence against on-chain roots.")
+        missing_parts: list[str] = []
+        if not dispute.get("evidenceClientSubmitted"):
+            missing_parts.append("Client did not submit dispute evidence.")
+        if not dispute.get("evidenceFreelancerSubmitted"):
+            missing_parts.append("Freelancer did not submit dispute evidence.")
+        missing_evidence_note = " ".join(missing_parts)
+
+        log_event(
+            "read_chain",
+            specCid=escrow["specCid"],
+            deliverableCid=ms["deliverableCid"],
+            revisionCount=rev_count,
+            missingEvidence=missing_evidence_note or None,
+        )
+        self.tracker.add(escrow_id, milestone, "read_chain", "done", "On-chain dispute state and record IDs loaded.")
+
+        # 2. Integrity gate BEFORE passing any text to Groq (including revision history; ignoring settlements)
+        self.tracker.add(escrow_id, milestone, "integrity_gate", "running", "Verifying spec, delivery, revision history, and party evidence against Fuji.")
         tamper_findings: list[TamperFinding] = []
         verified_texts: dict[str, str | None] = {}
         checks = [
             ("spec", 0, 0, escrow["specCid"]),
-            ("deliverable", 1, milestone, ms["deliverableCid"]),
+            ("deliverable", 1, latest_delivery_idx, ms["deliverableCid"]),
             ("client_claim", 2, milestone, cids.get("evidenceClientCid")),
             ("freelancer_claim", 3, milestone, cids.get("evidenceFreelancerCid")),
         ]
@@ -251,6 +267,31 @@ class DisputeAnalyzer:
             if finding is not None:
                 tamper_findings.append(finding)
                 failed_kinds.append(f"{label}:line={finding.firstDifferingLine}")
+
+        # Verify earlier delivery versions & client revision requests for revision history context
+        revision_history: list[tuple[str, str]] = []
+        deliveries_by_rev: dict[int, str] = cids.get("deliveriesByRev") or {}
+        revisions_by_num: dict[int, str] = cids.get("revisionsByNum") or {}
+        for r in range(rev_count):
+            prior_cid = deliveries_by_rev.get(r)
+            if prior_cid:
+                txt, finding = self._verify_record(escrow_id, 1, milestone * 3 + r, prior_cid)
+                if txt is not None:
+                    revision_history.append((f"prior_delivery_v{r}", txt))
+                    verified_kinds.append(f"delivery_v{r}")
+                if finding is not None:
+                    tamper_findings.append(finding)
+                    failed_kinds.append(f"delivery_v{r}:line={finding.firstDifferingLine}")
+        for r in range(1, rev_count + 1):
+            req_cid = revisions_by_num.get(r)
+            if req_cid:
+                txt, finding = self._verify_record(escrow_id, 6, milestone * 3 + r, req_cid)
+                if txt is not None:
+                    revision_history.append((f"revision_request_{r}", txt))
+                    verified_kinds.append(f"revision_request_{r}")
+                if finding is not None:
+                    tamper_findings.append(finding)
+                    failed_kinds.append(f"revision_request_{r}:line={finding.firstDifferingLine}")
 
         log_event("verified", verified=verified_kinds, failed=failed_kinds)
         self.tracker.add(
@@ -269,10 +310,20 @@ class DisputeAnalyzer:
             deliverable_text=verified_texts["deliverable"],
             client_text=verified_texts["client_claim"],
             freelancer_text=verified_texts["freelancer_claim"],
+            revision_history=revision_history,
+            missing_evidence_note=missing_evidence_note,
         )
-        brief = analysis.brief.model_copy(update={"tamper_findings": tamper_findings})
+        brief = analysis.brief.model_copy(
+            update={
+                "tamper_findings": tamper_findings,
+                "model": analysis.model,
+                "provider": "Groq",
+                "missing_evidence_note": missing_evidence_note,
+            }
+        )
         log_event(
             "groq_call",
+            provider="Groq",
             model=analysis.model,
             prompt_sha256=analysis.prompt_sha256,
             truncated=analysis.truncated_docs,
@@ -285,17 +336,17 @@ class DisputeAnalyzer:
             milestone,
             "groq_call",
             "done",
-            f"Advisory brief generated (recommendation={brief.recommendation}, confidence={brief.confidence:.2f}).",
+            f"Advisory brief generated via {analysis.model} (recommendation={brief.recommendation}, confidence={brief.confidence:.2f}).",
         )
 
-        # 4. Store brief + manifest and compute Merkle root
+        # 4. Store brief + manifest and compute fingerprint
         brief_md = render_brief_markdown(escrow_id, milestone, brief)
         brief_bytes = brief_md.encode("utf-8")
         brief_manifest = build_manifest(brief_bytes)
         brief_root = brief_manifest["root"]
         stored_brief = self.storage.put_record(
             brief_bytes,
-            label=f"escrow-{escrow_id}-m{milestone}-brief",
+            label=f"fm-backer-escrow-{escrow_id}-m{milestone}-brief",
             manifest=brief_manifest,
         )
         self.storage.record_anchor_meta(
@@ -313,21 +364,21 @@ class DisputeAnalyzer:
         log_event("attached", attachTxHash=attach_tx, recommendationEnum=rec_enum)
         self.tracker.add(escrow_id, milestone, "attach_brief", "done", f"Attached on-chain ({attach_tx}).")
 
-        # 6. Write NDJSON action log, compute root, and anchor via 3-arg anchorRoot
+        # 6. Write NDJSON action log and anchor on-chain
         ndjson_text = "\n".join(json.dumps(ev, separators=(",", ":")) for ev in action_events) + "\n"
         log_bytes = ndjson_text.encode("utf-8")
         log_manifest = build_manifest(log_bytes)
         action_log_root = log_manifest["root"]
         stored_log = self.storage.put_record(
             log_bytes,
-            label=f"escrow-{escrow_id}-m{milestone}-action-log",
+            label=f"fm-backer-escrow-{escrow_id}-m{milestone}-action-log",
             manifest=log_manifest,
         )
         self.storage.record_anchor_meta(
             escrow_id, 5, milestone, stored_log.cid, stored_log.manifest_cid, action_log_root
         )
 
-        self.tracker.add(escrow_id, milestone, "anchor_log", "running", "Anchoring AI action log root on-chain.")
+        self.tracker.add(escrow_id, milestone, "anchor_log", "running", "Anchoring AI action log fingerprint on-chain.")
         anchor_tx = self.chain.anchor_root(escrow_id, milestone, action_log_root)
         self.tracker.add(escrow_id, milestone, "anchor_log", "done", f"Action log anchored ({anchor_tx}).")
 

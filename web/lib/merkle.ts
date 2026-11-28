@@ -17,6 +17,28 @@ export enum RecordKind {
   EvidenceFreelancer = 3,
   AIBrief = 4,
   AIActionLog = 5,
+  RevisionRequest = 6,
+  Settlement = 7,
+}
+
+export const RECORD_KIND_LABELS: Record<number, string> = {
+  [RecordKind.Spec]: "Contract Spec",
+  [RecordKind.Delivery]: "Milestone Delivery",
+  [RecordKind.EvidenceClient]: "Client Evidence",
+  [RecordKind.EvidenceFreelancer]: "Freelancer Evidence",
+  [RecordKind.AIBrief]: "AI Advisory Brief",
+  [RecordKind.AIActionLog]: "AI Action Log",
+  [RecordKind.RevisionRequest]: "Fix Request",
+  [RecordKind.Settlement]: "Settlement Record",
+};
+
+export const MAX_REVISIONS_PER_MILESTONE = 2;
+
+export function deliveryRecordIndex(
+  milestoneIndex: number,
+  revisionNumber: number
+): number {
+  return milestoneIndex * (MAX_REVISIONS_PER_MILESTONE + 1) + revisionNumber;
 }
 
 export interface Manifest {

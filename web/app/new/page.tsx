@@ -1,12 +1,27 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { parseEther, type Address } from "viem";
 import { prepareRecord } from "@/lib/agent";
-import { ESCROW_ABI, publicClient, requireContractAddress } from "@/lib/chain";
-import { formatApproxUsd } from "@/lib/config";
-import { validateNewEscrowForm, type ValidationErrors } from "@/lib/validation";
+import {
+  ESCROW_ABI,
+  getContractFees,
+  publicClient,
+  requireContractAddress,
+  type ContractFeesView,
+} from "@/lib/chain";
+import {
+  APP_NAME,
+  formatApproxUsd,
+  formatAvax,
+  formatBpsPercent,
+} from "@/lib/config";
+import {
+  previewReleaseFees,
+  validateNewEscrowForm,
+  type ValidationErrors,
+} from "@/lib/validation";
 import { useWallet } from "@/components/WalletProvider";
 import { useToasts } from "@/components/ToastProvider";
 
@@ -21,6 +36,7 @@ export default function NewEscrowPage() {
   const { pushToast } = useToasts();
   const formRef = useRef<HTMLFormElement>(null);
 
+  const [fees, setFees] = useState<ContractFeesView | null>(null);
   const [freelancer, setFreelancer] = useState("");
   const [arb1, setArb1] = useState("");
   const [arb2, setArb2] = useState("");
@@ -30,7 +46,11 @@ export default function NewEscrowPage() {
     "Milestone 2: Core Implementation",
     "Milestone 3: Final Delivery & Docs",
   ]);
-  const [amounts, setAmounts] = useState<[string, string, string]>(["0.01", "0.02", "0.02"]);
+  const [amounts, setAmounts] = useState<[string, string, string]>([
+    "0.01",
+    "0.02",
+    "0.02",
+  ]);
   const [deadlines, setDeadlines] = useState<[string, string, string]>([
     defaultDateInput(7),
     defaultDateInput(14),
@@ -41,6 +61,10 @@ export default function NewEscrowPage() {
   const [submittedAttempt, setSubmittedAttempt] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getContractFees().then(setFees).catch(() => setFees(null));
+  }, []);
 
   const errors: ValidationErrors = useMemo(
     () =>
@@ -63,6 +87,14 @@ export default function NewEscrowPage() {
     }
   }, [amounts]);
 
+  const platformFeeBps = fees?.platformFeeBps ?? 50;
+  const arbitratorFeeBps = fees?.arbitratorFeeBps ?? 200;
+  const maxRevisions = fees?.maxRevisions ?? 2;
+  const releasePreview = useMemo(
+    () => previewReleaseFees(totalApproxWei, platformFeeBps),
+    [totalApproxWei, platformFeeBps]
+  );
+
   const showError = (key: keyof ValidationErrors) =>
     Boolean(errors[key] && (submittedAttempt || touched[key]));
 
@@ -70,7 +102,11 @@ export default function NewEscrowPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024) {
-      pushToast({ tone: "error", title: "File too large", detail: "Spec file must be <= 1 MB." });
+      pushToast({
+        tone: "error",
+        title: "File too large",
+        detail: "Spec file must be <= 1 MB.",
+      });
       return;
     }
     const text = await file.text();
@@ -84,16 +120,25 @@ export default function NewEscrowPage() {
     setSubmitError(null);
 
     if (!account) {
-      pushToast({ tone: "warning", title: "Connect MetaMask", detail: "Connect the client wallet first." });
+      pushToast({
+        tone: "warning",
+        title: "Connect MetaMask",
+        detail: "Connect the client wallet first.",
+      });
       return;
     }
     if (isWrongNetwork) {
-      pushToast({ tone: "error", title: "Wrong network", detail: "Switch to Avalanche Fuji (43113)." });
+      pushToast({
+        tone: "error",
+        title: "Wrong network",
+        detail: "Switch to Avalanche Fuji (43113).",
+      });
       return;
     }
 
     if (Object.keys(errors).length > 0) {
-      const firstInvalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      const firstInvalid =
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
       firstInvalid?.focus();
       return;
     }
@@ -101,7 +146,7 @@ export default function NewEscrowPage() {
     setSubmitting(true);
     try {
       const specBody =
-        `# Escrow Specification\n` +
+        `# ${APP_NAME} Specification\n` +
         `Milestones: 1) ${titles[0]} (${amounts[0]} AVAX) | 2) ${titles[1]} (${amounts[1]} AVAX) | 3) ${titles[2]} (${amounts[2]} AVAX)\n` +
         `---\n` +
         specText;
@@ -128,7 +173,11 @@ export default function NewEscrowPage() {
         functionName: "createContract",
         args: [
           freelancer.trim() as Address,
-          [arb1.trim() as Address, arb2.trim() as Address, arb3.trim() as Address],
+          [
+            arb1.trim() as Address,
+            arb2.trim() as Address,
+            arb3.trim() as Address,
+          ],
           prepared.root,
           prepared.cid,
           weiAmounts,
@@ -145,7 +194,9 @@ export default function NewEscrowPage() {
       const targetId = afterCount > beforeCount ? afterCount : beforeCount + 1n;
       router.push(`/escrow/${targetId.toString()}`);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to create escrow.");
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to create escrow."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -160,19 +211,45 @@ export default function NewEscrowPage() {
         </h1>
         <div className="neo-title-rule mt-3" aria-hidden="true" />
         <p className="mt-3 max-w-2xl text-sm text-[var(--muted-on-dark)]">
-          Your specification is hashed line-by-line and anchored on-chain. The freelancer implicitly
-          accepts the 3 arbitrators when they call Accept.
+          Your spec is fingerprinted on-chain; the freelancer agrees to these terms and arbitrators on Accept.
         </p>
       </div>
 
-      <form ref={formRef} onSubmit={handleSubmit} noValidate className="neo-ink-card space-y-6 p-6">
+      {/* Upfront Transparent Fee Preview */}
+      <div className="border-2 border-[var(--gold)] bg-[var(--ink-surface)] p-4 font-mono text-xs text-[var(--paper)]">
+        <p className="font-bold uppercase text-[var(--gold)]">
+          ◆ Fee Preview (Snapshotted into this contract)
+        </p>
+        <p className="mt-1 text-[var(--muted-on-dark)]">
+          Platform fee{" "}
+          <strong className="text-[var(--paper)]">
+            {formatBpsPercent(platformFeeBps)}
+          </strong>{" "}
+          of each freelancer payout · Arbitration fee{" "}
+          <strong className="text-[var(--paper)]">
+            {formatBpsPercent(arbitratorFeeBps)}
+          </strong>{" "}
+          only if a dispute is ruled (0% on normal approval or settlement) · Up to{" "}
+          <strong className="text-[var(--paper)]">{maxRevisions}</strong> free fix requests per milestone.
+        </p>
+      </div>
+
+      <form
+        ref={formRef}
+        onSubmit={handleSubmit}
+        noValidate
+        className="neo-ink-card space-y-6 p-6"
+      >
         <fieldset className="space-y-4">
           <legend className="font-display text-2xl text-[var(--paper)]">
             01 ◆ Parties &amp; Arbitrators
           </legend>
 
           <div>
-            <label htmlFor="freelancer-addr" className="block font-mono text-xs uppercase text-[var(--paper)]">
+            <label
+              htmlFor="freelancer-addr"
+              className="block font-mono text-xs uppercase text-[var(--paper)]"
+            >
               Freelancer Wallet Address <span aria-hidden="true">*</span>
             </label>
             <input
@@ -187,12 +264,18 @@ export default function NewEscrowPage() {
               onChange={(e) => setFreelancer(e.target.value)}
               onBlur={() => setTouched((p) => ({ ...p, freelancer: true }))}
               aria-invalid={showError("freelancer")}
-              aria-describedby={showError("freelancer") ? "freelancer-err" : undefined}
+              aria-describedby={
+                showError("freelancer") ? "freelancer-err" : undefined
+              }
               placeholder="0x..."
               className="neo-input mt-1.5 min-h-11 w-full px-3 py-2 font-mono text-sm"
             />
             {showError("freelancer") && (
-              <p id="freelancer-err" role="alert" className="mt-1 font-mono text-xs text-[var(--red)]">
+              <p
+                id="freelancer-err"
+                role="alert"
+                className="mt-1 font-mono text-xs text-[var(--red)]"
+              >
                 {errors.freelancer}
               </p>
             )}
@@ -205,7 +288,10 @@ export default function NewEscrowPage() {
               { id: "arb-3", label: "Arbitrator 3", val: arb3, set: setArb3 },
             ].map((item) => (
               <div key={item.id}>
-                <label htmlFor={item.id} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
+                <label
+                  htmlFor={item.id}
+                  className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+                >
                   {item.label} <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -218,7 +304,9 @@ export default function NewEscrowPage() {
                   spellCheck={false}
                   value={item.val}
                   onChange={(e) => item.set(e.target.value)}
-                  onBlur={() => setTouched((p) => ({ ...p, arbitrators: true }))}
+                  onBlur={() =>
+                    setTouched((p) => ({ ...p, arbitrators: true }))
+                  }
                   aria-invalid={showError("arbitrators")}
                   aria-describedby="arb-help"
                   placeholder="0x..."
@@ -228,7 +316,7 @@ export default function NewEscrowPage() {
             ))}
           </div>
           <p id="arb-help" className="font-mono text-xs text-[var(--muted-on-dark)]">
-            Must be 3 distinct wallets, none equal to the client or freelancer.
+            3 distinct wallets, none equal to the client or freelancer.
           </p>
           {showError("arbitrators") && (
             <p role="alert" className="font-mono text-xs text-[var(--red)]">
@@ -239,15 +327,26 @@ export default function NewEscrowPage() {
 
         <fieldset className="space-y-4 border-t-2 border-[var(--border-ink)] pt-5">
           <legend className="font-display text-2xl text-[var(--paper)]">
-            02 ◆ 3 Milestones (Strictly Increasing Deadlines)
+            02 ◆ 3 Milestones
           </legend>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-mono uppercase text-[var(--muted-on-dark)]">Testnet presets:</span>
+            <span className="font-mono uppercase text-[var(--muted-on-dark)]">
+              Testnet presets:
+            </span>
             {[
-              { label: "0.01 AVAX (50x runs on 0.5 AVAX)", vals: ["0.002", "0.004", "0.004"] as [string, string, string] },
-              { label: "0.05 AVAX (Default)", vals: ["0.01", "0.02", "0.02"] as [string, string, string] },
-              { label: "0.1 AVAX", vals: ["0.02", "0.04", "0.04"] as [string, string, string] },
+              {
+                label: "0.01 AVAX",
+                vals: ["0.002", "0.004", "0.004"] as [string, string, string],
+              },
+              {
+                label: "0.05 AVAX",
+                vals: ["0.01", "0.02", "0.02"] as [string, string, string],
+              },
+              {
+                label: "0.1 AVAX",
+                vals: ["0.02", "0.04", "0.04"] as [string, string, string],
+              },
             ].map((p) => (
               <button
                 key={p.label}
@@ -261,9 +360,15 @@ export default function NewEscrowPage() {
           </div>
 
           {[0, 1, 2].map((i) => (
-            <div key={i} className="neo-ink-card-elevated grid gap-3 p-3.5 md:grid-cols-3">
+            <div
+              key={i}
+              className="neo-ink-card-elevated grid gap-3 p-3.5 md:grid-cols-3"
+            >
               <div>
-                <label htmlFor={`m-title-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
+                <label
+                  htmlFor={`m-title-${i}`}
+                  className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+                >
                   Milestone {i + 1} Label
                 </label>
                 <input
@@ -280,7 +385,10 @@ export default function NewEscrowPage() {
                 />
               </div>
               <div>
-                <label htmlFor={`m-amt-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
+                <label
+                  htmlFor={`m-amt-${i}`}
+                  className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+                >
                   Amount (AVAX) <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -301,8 +409,11 @@ export default function NewEscrowPage() {
                 />
               </div>
               <div>
-                <label htmlFor={`m-dl-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
-                  Deadline (UTC/local) <span aria-hidden="true">*</span>
+                <label
+                  htmlFor={`m-dl-${i}`}
+                  className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+                >
+                  Deadline <span aria-hidden="true">*</span>
                 </label>
                 <input
                   id={`m-dl-${i}`}
@@ -322,13 +433,22 @@ export default function NewEscrowPage() {
               </div>
             </div>
           ))}
-          <p className="font-mono text-xs text-[var(--muted-on-dark)]">
-            Total escrow lock on deposit:{" "}
-            <strong className="text-[var(--paper)]">
-              {amounts.reduce((s, x) => s + (Number(x) || 0), 0).toFixed(4)} AVAX
-            </strong>{" "}
-            ({formatApproxUsd(totalApproxWei)})
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-[var(--muted-on-dark)]">
+            <span>
+              Total deposit:{" "}
+              <strong className="text-[var(--paper)]">
+                {formatAvax(totalApproxWei)}
+              </strong>{" "}
+              ({formatApproxUsd(totalApproxWei)})
+            </span>
+            <span>
+              Normal payout: Freelancer{" "}
+              <strong className="text-[var(--paper)]">
+                {formatAvax(releasePreview.freelancerNet)}
+              </strong>{" "}
+              · Fee {formatAvax(releasePreview.platformFee)}
+            </span>
+          </div>
           {showError("amounts") && (
             <p role="alert" className="font-mono text-xs text-[var(--red)]">
               {errors.amounts}
@@ -346,7 +466,10 @@ export default function NewEscrowPage() {
             03 ◆ Specification Document
           </legend>
           <div>
-            <label htmlFor="spec-file" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
+            <label
+              htmlFor="spec-file"
+              className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+            >
               Upload UTF-8 spec (.md / .txt, max 1 MB) or paste below
             </label>
             <input
@@ -359,13 +482,16 @@ export default function NewEscrowPage() {
             />
           </div>
           <div>
-            <label htmlFor="spec-text" className="block font-mono text-xs uppercase text-[var(--paper)]">
+            <label
+              htmlFor="spec-text"
+              className="block font-mono text-xs uppercase text-[var(--paper)]"
+            >
               Acceptance Criteria &amp; Scope <span aria-hidden="true">*</span>
             </label>
             <textarea
               id="spec-text"
               name="specText"
-              rows={7}
+              rows={6}
               required
               value={specText}
               onChange={(e) => setSpecText(e.target.value)}
@@ -376,7 +502,11 @@ export default function NewEscrowPage() {
               className="neo-input mt-1.5 w-full p-3 font-mono text-sm"
             />
             {showError("spec") && (
-              <p id="spec-err" role="alert" className="mt-1 font-mono text-xs text-[var(--red)]">
+              <p
+                id="spec-err"
+                role="alert"
+                className="mt-1 font-mono text-xs text-[var(--red)]"
+              >
                 {errors.spec}
               </p>
             )}
@@ -384,7 +514,10 @@ export default function NewEscrowPage() {
         </fieldset>
 
         {submitError && (
-          <p role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]">
+          <p
+            role="alert"
+            className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]"
+          >
             {submitError}
           </p>
         )}
@@ -395,7 +528,7 @@ export default function NewEscrowPage() {
             disabled={submitting || isWrongNetwork}
             className="neo-btn-gold min-h-11 px-6 py-2.5 text-xs disabled:opacity-60"
           >
-            {submitting ? "Preparing Spec & Creating..." : "Prepare Root & Create Escrow ↗"}
+            {submitting ? "Creating Escrow..." : "Create Escrow ↗"}
           </button>
         </div>
       </form>

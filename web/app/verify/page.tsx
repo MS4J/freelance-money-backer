@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { getAnchorOnChain, verifyRootOnChain } from "@/lib/chain";
-import { explorerAddressUrl, shortHash } from "@/lib/config";
+import { CONTRACT_ADDRESS, shortHash } from "@/lib/config";
 import {
   anchoredRoot,
   locateTamper,
@@ -13,14 +13,32 @@ import {
   type Manifest,
   type TamperResult,
 } from "@/lib/merkle";
+import { ExplorerButton } from "@/components/ExplorerButton";
 
 const KIND_OPTIONS = [
-  { value: RecordKind.Spec, label: "0 — Spec (index 0)" },
-  { value: RecordKind.Delivery, label: "1 — Delivery (milestone index)" },
-  { value: RecordKind.EvidenceClient, label: "2 — EvidenceClient (milestone index)" },
-  { value: RecordKind.EvidenceFreelancer, label: "3 — EvidenceFreelancer (milestone index)" },
-  { value: RecordKind.AIBrief, label: "4 — AIBrief (milestone index)" },
-  { value: RecordKind.AIActionLog, label: "5 — AIActionLog (milestone index)" },
+  { value: RecordKind.Spec, label: "0 — Contract Spec (index 0)" },
+  {
+    value: RecordKind.Delivery,
+    label: "1 — Delivery (index = milestone * 3 + revision)",
+  },
+  {
+    value: RecordKind.EvidenceClient,
+    label: "2 — Client Evidence (milestone 0..2)",
+  },
+  {
+    value: RecordKind.EvidenceFreelancer,
+    label: "3 — Freelancer Evidence (milestone 0..2)",
+  },
+  { value: RecordKind.AIBrief, label: "4 — AI Brief (milestone 0..2)" },
+  {
+    value: RecordKind.AIActionLog,
+    label: "5 — AI Action Log (milestone 0..2)",
+  },
+  {
+    value: RecordKind.RevisionRequest,
+    label: "6 — Fix Request (index = milestone * 3 + revision)",
+  },
+  { value: RecordKind.Settlement, label: "7 — Settlement (milestone 0..2)" },
 ];
 
 export default function VerifyStandalonePage() {
@@ -72,7 +90,7 @@ export default function VerifyStandalonePage() {
           anchoredRoot: anchor.root,
           computedRoot: computed,
           recId,
-          error: "No root is anchored on-chain for this (escrowId, kind, index).",
+          error: "No fingerprint is recorded on-chain for this item.",
         });
         return;
       }
@@ -88,13 +106,18 @@ export default function VerifyStandalonePage() {
 
       const tamper = !onChainVerified
         ? locateTamper(text, anchor.root, manifest)
-        : ({ status: "verified", lineCount: normalizeLines(text).length } as TamperResult);
+        : ({
+            status: "verified",
+            lineCount: normalizeLines(text).length,
+          } as TamperResult);
 
       let actualLineText: string | undefined;
       if (tamper.status === "tampered") {
         const lines = normalizeLines(text);
         if (tamper.firstDifferingLine - 1 < lines.length) {
-          actualLineText = new TextDecoder().decode(lines[tamper.firstDifferingLine - 1]);
+          actualLineText = new TextDecoder().decode(
+            lines[tamper.firstDifferingLine - 1]
+          );
         }
       }
 
@@ -119,26 +142,26 @@ export default function VerifyStandalonePage() {
     }
   }
 
-  const contractAddr = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
-
   return (
     <div className="space-y-6">
       <div>
-        <p className="neo-eyebrow">05 ◆ ZERO-BACKEND BROWSER AUDIT</p>
+        <p className="neo-eyebrow">05 ◆ INDEPENDENT BROWSER CHECK</p>
         <h1 className="font-display mt-2 text-5xl leading-none text-[var(--paper)]">
           VERIFY <em className="not-italic text-[var(--gold)]">RECORD</em>
         </h1>
         <div className="neo-title-rule mt-3" aria-hidden="true" />
         <p className="mt-3 max-w-2xl text-sm text-[var(--muted-on-dark)]">
-          Works with <strong className="text-[var(--paper)]">no AI agent running</strong>. Computes the line-level Merkle root directly
-          in your browser and calls <code className="font-mono text-[var(--paper)]">verifyRoot</code> against Avalanche Fuji.
+          Works directly against Avalanche Fuji with no backend needed.
         </p>
       </div>
 
       <form onSubmit={handleVerify} className="neo-ink-card space-y-4 p-6">
         <div className="grid gap-3 md:grid-cols-3">
           <div>
-            <label htmlFor="v-escrow" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
+            <label
+              htmlFor="v-escrow"
+              className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+            >
               Escrow ID
             </label>
             <input
@@ -152,8 +175,11 @@ export default function VerifyStandalonePage() {
             />
           </div>
           <div>
-            <label htmlFor="v-kind" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
-              Record Kind
+            <label
+              htmlFor="v-kind"
+              className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+            >
+              Record Type
             </label>
             <select
               id="v-kind"
@@ -170,8 +196,11 @@ export default function VerifyStandalonePage() {
             </select>
           </div>
           <div>
-            <label htmlFor="v-idx" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
-              Index (0 for Spec, 0..2 for Milestones)
+            <label
+              htmlFor="v-idx"
+              className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+            >
+              Index
             </label>
             <input
               id="v-idx"
@@ -186,26 +215,43 @@ export default function VerifyStandalonePage() {
         </div>
 
         <div>
-          <label htmlFor="v-file" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
-            Load UTF-8 record file or paste text below
+          <label
+            htmlFor="v-file"
+            className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+          >
+            Load file or paste exact text
           </label>
-          <input id="v-file" type="file" onChange={(e) => void handleFile(e)} className="mt-1.5 font-mono text-xs text-[var(--muted-on-dark)]" />
+          <input
+            id="v-file"
+            type="file"
+            onChange={(e) => void handleFile(e)}
+            className="mt-1.5 font-mono text-xs text-[var(--muted-on-dark)]"
+          />
           <textarea
             id="v-text"
             aria-label="Record text"
             rows={6}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Paste exact spec, deliverable, evidence, brief, or NDJSON log..."
+            placeholder="Paste spec, deliverable, evidence, brief, or action log..."
             className="neo-input mt-2 w-full p-3 font-mono text-xs"
           />
         </div>
 
         <div>
-          <label htmlFor="v-man" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
-            Optional Manifest JSON (required only to pinpoint exact tampered line if roots differ)
+          <label
+            htmlFor="v-man"
+            className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]"
+          >
+            Optional Proof Manifest JSON (pinpoints exact changed line if mismatched)
           </label>
-          <input id="v-man" type="file" accept=".json" onChange={(e) => void handleManifestFile(e)} className="mt-1.5 font-mono text-xs text-[var(--muted-on-dark)]" />
+          <input
+            id="v-man"
+            type="file"
+            accept=".json"
+            onChange={(e) => void handleManifestFile(e)}
+            className="mt-1.5 font-mono text-xs text-[var(--muted-on-dark)]"
+          />
           <textarea
             aria-label="Manifest JSON"
             rows={3}
@@ -221,7 +267,7 @@ export default function VerifyStandalonePage() {
           disabled={checking}
           className="neo-btn-gold min-h-11 px-5 py-2.5 text-xs disabled:opacity-60"
         >
-          {checking ? "Verifying on Fuji..." : "Compute Merkle Root & Verify On-Chain ↗"}
+          {checking ? "Checking on Fuji..." : "Verify Fingerprint On-Chain ↗"}
         </button>
       </form>
 
@@ -240,7 +286,7 @@ export default function VerifyStandalonePage() {
             <p className="font-mono font-bold">{result.error}</p>
           ) : result.onChainVerified ? (
             <p className="font-display text-2xl text-[var(--verified-text)]">
-              ✓ Verified: matches on-chain root
+              ✓ Verified: matches on-chain fingerprint
             </p>
           ) : (
             <div>
@@ -248,11 +294,13 @@ export default function VerifyStandalonePage() {
                 ⚠{" "}
                 {result.tamper?.status === "tampered"
                   ? `Line ${result.tamper.firstDifferingLine} tampered${
-                      result.tamper.linesAddedOrRemoved ? " (lines added/removed)" : ""
+                      result.tamper.linesAddedOrRemoved
+                        ? " (lines added/removed)"
+                        : ""
                     }`
                   : result.tamper?.status === "manifest_invalid"
-                  ? `Mismatch against on-chain root (${result.tamper.reason})`
-                  : "Mismatch against on-chain root"}
+                  ? `Fingerprint mismatch (${result.tamper.reason})`
+                  : "Fingerprint mismatch against on-chain record"}
               </p>
               {result.actualLineText !== undefined && (
                 <pre className="mt-2 overflow-x-auto border border-[var(--red)] bg-[var(--ink)] p-2.5 font-mono text-xs text-white">
@@ -261,20 +309,17 @@ export default function VerifyStandalonePage() {
               )}
             </div>
           )}
-          <div className="mt-3 space-y-0.5 break-all font-mono text-xs opacity-90">
+          <div className="mt-3 space-y-1 break-all font-mono text-xs opacity-90">
             <p>recordId: {shortHash(result.recId)}</p>
-            <p>computedRoot: {result.computedRoot}</p>
-            <p>anchoredRoot: {result.anchoredRoot}</p>
-            {contractAddr && (
-              <a
-                href={explorerAddressUrl(contractAddr)}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-block font-bold underline"
-              >
-                View contract on Fuji Explorer ↗
-              </a>
-            )}
+            <p>Computed fingerprint: {result.computedRoot}</p>
+            <p>On-chain fingerprint: {result.anchoredRoot}</p>
+            <div className="pt-1.5">
+              <ExplorerButton
+                kind="contract"
+                value={CONTRACT_ADDRESS}
+                label="View contract on Explorer"
+              />
+            </div>
           </div>
         </div>
       )}

@@ -45,8 +45,18 @@ Ambiguities in the Phase 1 prompt and how they were resolved (simplest safe opti
 
 | # | Topic | Decision | Why |
 |---|---|---|---|
-| 32 | **Groq live model (`openai/gpt-oss-120b`)** | Updated `GROQ_MODEL` in `agent/.env` from `llama-3.3-70b-versatile` to `openai/gpt-oss-120b` and added startup `models.list()` verification. | `llama-3.3-70b-versatile` is no longer in the live Groq key's 11-model catalog; `openai/gpt-oss-120b` is available and passed both JSON-mode validation and the live prompt-injection test. |
+| 32 | **Groq live model catalog verification** | Added startup `models.list()` verification in `agent/app/groq_client.py` and surfaced the exact configured `provider` + `model` from `/health` so the dashboard never hardcodes a model name. Default in code and `.env.example` is `llama-3.3-70b-versatile`. | Ensures the UI always reflects the actual running Groq model and never drifts from `.env`. |
 | 33 | **Fuji E2E wallet funding sizing** | Funded 6 generated test wallets from the `0.5 AVAX` deployer using `CLIENT_FUND_AMOUNT_AVAX=0.15` and `FUND_AMOUNT_AVAX=0.04` (total `0.35 AVAX`, leaving `~0.15 AVAX` for both deployments). | Fuji ACP-176 dynamic gas price was ~`0.00000016 gwei`, making deployments and transactions nearly free while staying within the `0.5 AVAX` faucet balance. |
 | 34 | **Strict Fuji `43113` network guard** | Removed local `31337` branches from `/web`, `/agent`, `deploy.ts`, and `e2e_lifecycle.py`; every tx script checks `eth_chainId == 43113` directly. | Enforces hard rule #2 so no transaction can ever be sent to mainnet or an unintended RPC. |
-| 35 | **MetaMask primary EIP-6963 discovery** | `pickPreferredProvider` prefers MetaMask (`io.metamask`), falling back to other EIP-6963 wallets, then `window.ethereum`. | Matches Section 1 & 11 wallet decision while remaining compatible with Core Wallet and other EIP-6963 wallets. |
+| 35 | **MetaMask primary EIP-6963 discovery** | `pickPreferredProvider` prefers MetaMask (`io.metamask`), falling back to other EIP-6963 wallets, then `window.ethereum`. | Matches wallet decision while remaining compatible with Core Wallet and other EIP-6963 wallets. |
+
+# Design decisions (Revision 1 — Contract v2 & Rebrand)
+
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| 36 | **Contract v2 bytecode size (`viaIR: true`, `runs: 50`)** | Enabled `viaIR: true` and `optimizer.runs = 50` in `contracts/hardhat.config.ts`, bringing deployed bytecode from `27,388` bytes down to `22,140` bytes (`2,436` bytes under the 24 KB limit). | Avoids splitting into a proxy or diamond while preserving all 15 Case Matrix paths, fee accounting, and Merkle anchors in a single verifiable contract. |
+| 37 | **Delivery & Fix Request record index formula** | Delivery and `RevisionRequest` anchors use `index = milestoneIndex * 3 + revisionNumber` (`0..8`) with `maxRevisions = 2`. | Keeps write-once immutability for every initial delivery, fix request, and resubmission without colliding on `recordId`. |
+| 38 | **Superseded v1 Vercel env auto-upgrade** | `web/lib/config.ts` detects blank or superseded v1 addresses (`0x1F89e348...` / `0x6305730e...`) and automatically defaults to the active v2 Main address (`0x51458d645b20C0e2AE427CE5F30371C86Cf301AC`, block `61755958`). | Guarantees the live Vercel dashboard immediately points to v2 on git push even before manual Vercel environment variable rotation. |
+| 39 | **Arbitration fee rounding dust** | `arbPerVoter = (amount * arbitratorFeeBps / 10_000) / voterCount`; `arbDistributed = arbPerVoter * voterCount`; any 1–2 wei integer division remainder stays inside `net = amount - arbDistributed` and goes to the parties, never trapped in the contract. | Guarantees exact-wei conservation (`sum(payouts) == milestone.amount`) and zero stranded wei. |
+| 40 | **Optional Keeper key separation** | `agent/app/keeper.py` refuses to enable when `KEEPER_PRIVATE_KEY` resolves to the same address as `AGENT_PRIVATE_KEY`. | Keeps the advisory AI signer strictly separated from permissionless liveness transactions. |
 

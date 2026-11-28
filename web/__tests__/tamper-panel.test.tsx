@@ -2,14 +2,20 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { TamperPanel } from "../components/TamperPanel";
-import { anchoredRoot, buildManifest, leafHash, RecordKind, ZERO32 } from "../lib/merkle";
+import {
+  anchoredRoot,
+  buildManifest,
+  leafHash,
+  RecordKind,
+  ZERO32,
+} from "../lib/merkle";
 import { toBytes } from "viem";
 
 const SAMPLE = "Line 1: API built\nLine 2: Tests green\nLine 3: Docs complete";
 const MANIFEST = buildManifest(SAMPLE);
 
 describe("TamperPanel", () => {
-  it("renders GREEN when current text matches on-chain anchored root", async () => {
+  it("renders GREEN when current text matches on-chain anchored fingerprint and shows ExplorerButton", async () => {
     render(
       <TamperPanel
         title="Spec"
@@ -23,14 +29,24 @@ describe("TamperPanel", () => {
         pollIntervalMs={0}
         loaders={{
           loadText: async () => SAMPLE,
-          verifyOnChain: async (_id, root) => root.toLowerCase() === MANIFEST.root.toLowerCase(),
+          verifyOnChain: async (_id, root) =>
+            root.toLowerCase() === MANIFEST.root.toLowerCase(),
         }}
       />
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Verified: matches on-chain root/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Verified: matches on-chain fingerprint/i)
+      ).toBeInTheDocument();
     });
+    const explorerLink = screen.getByRole("link", {
+      name: /View on Explorer/i,
+    });
+    expect(explorerLink).toHaveAttribute(
+      "href",
+      "https://testnet.snowtrace.io/address/0x1111111111111111111111111111111111111111"
+    );
   });
 
   it("renders RED with exact line number when tampered and manifest is valid", async () => {
@@ -49,7 +65,8 @@ describe("TamperPanel", () => {
         loaders={{
           loadText: async () => altered,
           loadManifest: async () => MANIFEST,
-          verifyOnChain: async (_id, root) => root.toLowerCase() === MANIFEST.root.toLowerCase(),
+          verifyOnChain: async (_id, root) =>
+            root.toLowerCase() === MANIFEST.root.toLowerCase(),
         }}
       />
     );
@@ -81,17 +98,20 @@ describe("TamperPanel", () => {
         loaders={{
           loadText: async () => SAMPLE + "\nextra",
           loadManifest: async () => forgedManifest,
-          verifyOnChain: async (_id, root) => root.toLowerCase() === anchoredRoot(SAMPLE).toLowerCase(),
+          verifyOnChain: async (_id, root) =>
+            root.toLowerCase() === anchoredRoot(SAMPLE).toLowerCase(),
         }}
       />
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Manifest not trustworthy/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Manifest not trustworthy/i)
+      ).toBeInTheDocument();
     });
   });
 
-  it("renders GREY when record is not anchored yet", async () => {
+  it("renders GREY when record is not fingerprinted on-chain yet", async () => {
     render(
       <TamperPanel
         title="Client Evidence"
@@ -107,7 +127,9 @@ describe("TamperPanel", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Not anchored yet/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Not fingerprinted on-chain yet/i)
+      ).toBeInTheDocument();
     });
   });
 });

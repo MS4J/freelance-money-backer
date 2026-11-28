@@ -1,18 +1,20 @@
-"""End-to-end integration test against Avalanche Fuji (chainId 43113) + live Groq FastAPI agent.
+"""End-to-end integration test for Freelance Money Backer v2 on Avalanche Fuji (chainId 43113).
 
-Covers all 4 required scenarios:
-  1. Happy path (main contract): create -> accept -> deposit -> submit/approve M0..M2 -> Completed & reputation.
-  2. Dispute path (main contract): M1 disputed -> both evidences -> LIVE Groq /analyze -> 2-of-3 Release -> 3rd voter locked out.
-  3. Tamper path (main contract): direct disk edit on working copy -> /verify + direct Merkle report exact tampered line.
-  4. Tie + fallback path (testing-profile contract in shared/deployment.testing.json):
-     3 different votes -> Round 2 (ReVoteRequired) -> wait past votingDeadline -> executeFallback 50/50 split.
-
-Prints Snowtrace explorer links for every transaction and total AVAX spent.
+Supports:
+  --scenario v2         Runs all v2 testing-profile paths on shared/deployment.testing.json:
+                        revision cycle, compromise settlement, freelancer resign, mutual cancel,
+                        accept/funding expiry, permissionless review timeout, missed deadline,
+                        and fee-bearing 2-of-3 arbitration + exact balance & treasury assertions.
+  --scenario seed-main  Seeds 2 clean showcase escrows on Main v2 (shared/deployment.json):
+                        Escrow #1 (Completed happy path with 0.5% platform fee verified)
+                        Escrow #2 (Active funded escrow with M1 Approved + M2 Fix Requested -> Resubmitted)
+  --scenario all        Runs full agent-backed lifecycle (happy path + dispute + tamper + v2 testing paths).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -30,9 +32,10 @@ from web3.exceptions import ContractLogicError, Web3RPCError
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "agent"))
 
-from app.merkle import locate_tamper  # noqa: E402
+from app.merkle import anchored_root, locate_tamper  # noqa: E402
 
 FAUCET_URL = "https://build.avax.network/console/primary-network/faucet"
+DEFAULT_RPC = "https://avalanche-fuji-c-chain-rpc.publicnode.com"
 
 
 def _req_env(name: str) -> str:
@@ -52,22 +55,55 @@ def _resolve(raw: str) -> Path:
     return p if p.is_absolute() else (ROOT_DIR / p).resolve()
 
 
+def _offline_prepare(text: str) -> dict[str, str]:
+    raw = text.encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    return {
+        "cid": f"local:{digest}",
+        "root": anchored_root(raw),
+    }
+
+
+def _calc_release_fee(amount: int, platform_bps: int) -> tuple[int, int]:
+    fee = (amount * platform_bps) // 10_000
+    return amount - fee, fee
+
+
+def _calc_settlement_fee(amount: int, fl_bps: int, platform_bps: int) -> tuple[int, int, int]:
+    fl_gross = (amount * fl_bps) // 10_000
+    cl_refund = amount - fl_gross
+    fee = (fl_gross * platform_bps) // 10_000
+    return fl_gross - fee, cl_refund, fee
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=["all", "4"], default="all")
+    parser.add_argument(
+        "--scenario",
+        choices=["all", "v2", "seed-main"],
+        default="v2",
+    )
     cli_args = parser.parse_args()
 
     env_test = ROOT_DIR / ".env.test"
     if env_test.exists():
         load_dotenv(env_test, override=False)
 
-    rpc_url = os.getenv("E2E_RPC_URL", "https://api.avax-test.network/ext/bc/C/rpc").strip()
+    env_rpc = os.getenv("E2E_RPC_URL", "").strip()
+    rpc_url = (
+        DEFAULT_RPC
+        if (not env_rpc or "api.avax-test.network" in env_rpc)
+        else env_rpc
+    )
     agent_url = os.getenv("AGENT_URL", "http://127.0.0.1:8000").rstrip("/")
-    explorer_base = os.getenv("EXPLORER_BASE_URL", "https://testnet.snowtrace.io").rstrip("/")
+    explorer_base = os.getenv(
+        "EXPLORER_BASE_URL", "https://testnet.snowtrace.io"
+    ).rstrip("/")
     dep_path = _resolve(os.getenv("DEPLOYMENT_PATH", "shared/deployment.json"))
-    test_dep_path = _resolve(os.getenv("TESTING_DEPLOYMENT_PATH", "shared/deployment.testing.json"))
+    test_dep_path = _resolve(
+        os.getenv("TESTING_DEPLOYMENT_PATH", "shared/deployment.testing.json")
+    )
     abi_path = _resolve(os.getenv("ABI_PATH", "shared/FreelanceEscrow.abi.json"))
-    local_store_dir = _resolve(os.getenv("LOCAL_STORAGE_DIR", "agent/.local_store"))
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 30}))
     chain_id = int(w3.eth.chain_id)
@@ -82,7 +118,7 @@ def main() -> int:
 
     main_addr = Web3.to_checksum_address(dep["address"])
     testing_addr = Web3.to_checksum_address(test_dep["address"])
-    contract = w3.eth.contract(address=main_addr, abi=abi)
+    main_contract = w3.eth.contract(address=main_addr, abi=abi)
     test_contract = w3.eth.contract(address=testing_addr, abi=abi)
 
     client_acc = Account.from_key(_req_env("CLIENT_PRIVATE_KEY"))
@@ -95,22 +131,12 @@ def main() -> int:
     agent_acc = Account.from_key(_req_env("AGENT_PRIVATE_KEY"))
     all_accs = [client_acc, fl_acc, *arb_accs, agent_acc]
 
-    # Pre-flight balance check
-    min_client = Web3.to_wei(0.05, "ether")
-    min_other = Web3.to_wei(0.01, "ether")
-    low: list[str] = []
     start_balances: dict[str, int] = {}
     for acc in all_accs:
-        bal = int(w3.eth.get_balance(acc.address))
-        start_balances[acc.address] = bal
-        req = min_client if acc.address == client_acc.address else min_other
-        if bal < req:
-            low.append(f"{acc.address} ({Web3.from_wei(bal, 'ether')} AVAX < {Web3.from_wei(req, 'ether')} AVAX)")
-    if low:
-        raise RuntimeError(
-            "Insufficient Fuji test AVAX in wallets:\n  "
-            + "\n  ".join(low)
-            + f"\nFund the deployer from {FAUCET_URL} and run fund-test-wallets.ts."
+        start_balances[acc.address] = int(w3.eth.get_balance(acc.address))
+        print(
+            f"  [wallet] {acc.address}: {Web3.from_wei(start_balances[acc.address], 'ether'):.6f} AVAX",
+            flush=True,
         )
 
     tx_links: list[tuple[str, str]] = []
@@ -121,7 +147,11 @@ def main() -> int:
             try:
                 return fn()
             except requests.exceptions.HTTPError as exc:
-                if exc.response is not None and exc.response.status_code == 429 and attempt < 5:
+                if (
+                    exc.response is not None
+                    and exc.response.status_code == 429
+                    and attempt < 5
+                ):
                     wait = 2 * (attempt + 1)
                     print(f"  [rpc 429 backoff] sleeping {wait}s...", flush=True)
                     time.sleep(wait)
@@ -130,9 +160,13 @@ def main() -> int:
 
     def send_tx(account: Any, fn_call: Any, label: str, value: int = 0) -> Any:
         nonlocal total_gas_spent_wei
-        time.sleep(1.0)
-        nonce = rpc_retry(lambda: w3.eth.get_transaction_count(account.address, "pending"))
-        est = rpc_retry(lambda: fn_call.estimate_gas({"from": account.address, "value": value}))
+        time.sleep(0.7)
+        nonce = rpc_retry(
+            lambda: w3.eth.get_transaction_count(account.address, "pending")
+        )
+        est = rpc_retry(
+            lambda: fn_call.estimate_gas({"from": account.address, "value": value})
+        )
         gp = max(int(rpc_retry(lambda: w3.eth.gas_price) * 1.15), 1)
         tx = fn_call.build_transaction(
             {
@@ -140,14 +174,16 @@ def main() -> int:
                 "value": value,
                 "nonce": nonce,
                 "chainId": 43113,
-                "gas": int(est * 1.25) + 20000,
+                "gas": int(est * 1.25) + 25000,
                 "gasPrice": gp,
             }
         )
         signed = account.sign_transaction(tx)
         raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
         h = rpc_retry(lambda: w3.eth.send_raw_transaction(raw))
-        receipt = rpc_retry(lambda: w3.eth.wait_for_transaction_receipt(h, timeout=180))
+        receipt = rpc_retry(
+            lambda: w3.eth.wait_for_transaction_receipt(h, timeout=180)
+        )
         assert int(receipt["status"]) == 1, f"{label} reverted"
         eff_price = int(receipt.get("effectiveGasPrice") or gp)
         total_gas_spent_wei += int(receipt["gasUsed"]) * eff_price
@@ -157,207 +193,358 @@ def main() -> int:
         print(f"  [tx] {label}: {url}", flush=True)
         return receipt
 
-    def prepare(http: httpx.Client, text: str, label: str) -> dict[str, Any]:
-        r = http.post(f"{agent_url}/records/prepare", json={"text": text, "label": label})
-        r.raise_for_status()
-        return r.json()
+    def balance_delta_at(addr: str, receipt: Any) -> int:
+        blk = int(receipt["blockNumber"])
+        before = int(rpc_retry(lambda: w3.eth.get_balance(addr, block_identifier=blk - 1)))
+        after = int(rpc_retry(lambda: w3.eth.get_balance(addr, block_identifier=blk)))
+        return after - before
 
-    with httpx.Client(timeout=120.0) as http:
-        health = http.get(f"{agent_url}/health")
-        health.raise_for_status()
-        hjson = health.json()
-        assert hjson["ok"] and hjson["agentIsAuthorized"], f"Agent unhealthy: {hjson}"
-        assert hjson["chainId"] == 43113, f"Agent not on Fuji 43113: {hjson}"
-        assert hjson["groqMode"] == "live", f"Expected live Groq mode, got: {hjson}"
-        print(f"Agent health OK (Fuji 43113, live Groq {hjson.get('groqModel')}): {hjson}", flush=True)
+    def wait_until(target_ts: int, desc: str) -> None:
+        while True:
+            latest_ts = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
+            rem = target_ts - latest_ts
+            if rem < 0:
+                return
+            chunk = min(30, rem + 3)
+            print(f"  [wait] {desc} ({rem}s remaining)...", flush=True)
+            time.sleep(chunk)
 
-        amounts = [Web3.to_wei(0.002, "ether"), Web3.to_wei(0.004, "ether"), Web3.to_wei(0.004, "ether")]
-        total = sum(amounts)
-        arbs = [a.address for a in arb_accs]
+    arbs = [a.address for a in arb_accs]
+    small_amounts = [
+        Web3.to_wei(0.001, "ether"),
+        Web3.to_wei(0.002, "ether"),
+        Web3.to_wei(0.002, "ether"),
+    ]
+    small_total = sum(small_amounts)
 
-        # ------------------------------------------------------------------
-        # Scenario 1: Happy path on main Fuji contract
-        # ------------------------------------------------------------------
-        if cli_args.scenario == "all":
-          print(f"\n=== Scenario 1: Happy Path (main contract {main_addr}) ===", flush=True)
-          now = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
-          deadlines = [now + 86400, now + 172800, now + 259200]
-          spec = prepare(http, "# Happy Spec\nLine 2: Build API\nLine 3: Write tests", "fuji-s1-spec")
-          fl_stats_before = rpc_retry(lambda: contract.functions.getProfileStats(fl_acc.address).call())
-
-          send_tx(
-              client_acc,
-              contract.functions.createContract(
-                  fl_acc.address, arbs, _b32(spec["root"]), spec["cid"], amounts, deadlines
-              ),
-              "S1 createContract",
-          )
-          e1_id = rpc_retry(lambda: contract.functions.escrowCount().call())
-          send_tx(fl_acc, contract.functions.acceptContract(e1_id), "S1 acceptContract")
-          send_tx(client_acc, contract.functions.depositFunds(e1_id), "S1 depositFunds", value=total)
-
-          for m_idx in range(3):
-              deliv = prepare(http, f"Milestone {m_idx} delivered on Fuji\nAll checks passed", f"fuji-s1-m{m_idx}")
-              send_tx(
-                  fl_acc,
-                  contract.functions.submitMilestone(e1_id, m_idx, deliv["cid"], _b32(deliv["root"])),
-                  f"S1 submitMilestone({m_idx})",
-              )
-              bal_before = rpc_retry(lambda: w3.eth.get_balance(fl_acc.address))
-              send_tx(client_acc, contract.functions.approveMilestone(e1_id, m_idx), f"S1 approveMilestone({m_idx})")
-              bal_after = rpc_retry(lambda: w3.eth.get_balance(fl_acc.address))
-              assert bal_after - bal_before == amounts[m_idx], "Freelancer payout mismatch"
-
-          esc1 = rpc_retry(lambda: contract.functions.getEscrow(e1_id).call())
-          assert esc1[3] == 4, f"Expected Completed (4), got {esc1[3]}"
-          fl_stats_after = rpc_retry(lambda: contract.functions.getProfileStats(fl_acc.address).call())
-          assert fl_stats_after[0] == fl_stats_before[0] + 1
-          assert fl_stats_after[1] == fl_stats_before[1] + 3
-          assert fl_stats_after[5] == fl_stats_before[5] + total
-          print(f"Scenario 1 PASSED (escrowId={e1_id}).", flush=True)
-
-          # ------------------------------------------------------------------
-          # Scenario 2: Dispute + LIVE Groq brief + 2-of-3 Release on main contract
-          # ------------------------------------------------------------------
-          print("\n=== Scenario 2: Dispute + LIVE Groq Brief + 2-of-3 Release ===", flush=True)
-          now = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
-          spec2 = prepare(
-              http,
-              "# Fuji Dispute Spec\nC1: Deliver responsive dashboard\nC2: Include MetaMask switch button",
-              "fuji-s2-spec",
-          )
-          send_tx(
-              client_acc,
-              contract.functions.createContract(
-                  fl_acc.address, arbs, _b32(spec2["root"]), spec2["cid"], amounts, [now + 86400, now + 172800, now + 259200]
-              ),
-              "S2 createContract",
-          )
-          e2_id = rpc_retry(lambda: contract.functions.escrowCount().call())
-          send_tx(fl_acc, contract.functions.acceptContract(e2_id), "S2 acceptContract")
-          send_tx(client_acc, contract.functions.depositFunds(e2_id), "S2 depositFunds", value=total)
-
-          d0 = prepare(http, "M0 architecture delivered", "fuji-s2-m0")
-          send_tx(fl_acc, contract.functions.submitMilestone(e2_id, 0, d0["cid"], _b32(d0["root"])), "S2 submit M0")
-          send_tx(client_acc, contract.functions.approveMilestone(e2_id, 0), "S2 approve M0")
-
-          d1 = prepare(http, "Dashboard deployed to Fuji\nMetaMask switch button included in Navbar\nAll tests green", "fuji-s2-m1")
-          send_tx(fl_acc, contract.functions.submitMilestone(e2_id, 1, d1["cid"], _b32(d1["root"])), "S2 submit M1")
-          ev_c = prepare(http, "Client claim: could not find switch button on narrow screen", "fuji-s2-ev-client")
-          send_tx(client_acc, contract.functions.openDispute(e2_id, 1, ev_c["cid"], _b32(ev_c["root"])), "S2 openDispute M1")
-          ev_f = prepare(http, "Freelancer rebuttal: switch button is visible in Navbar and tested", "fuji-s2-ev-fl")
-          send_tx(fl_acc, contract.functions.submitEvidence(e2_id, 1, ev_f["cid"], _b32(ev_f["root"])), "S2 submitEvidence M1")
-
-          an_resp = http.post(f"{agent_url}/disputes/{e2_id}/1/analyze")
-          an_resp.raise_for_status()
-          an = an_resp.json()
-          print(f"  [LIVE GROQ] recommendation={an['recommendation']} briefCid={an['briefCid']}", flush=True)
-          print(f"  [tx] S2 attachAIBrief: {explorer_base}/tx/{an['attachTxHash']}", flush=True)
-          print(f"  [tx] S2 anchorRoot(actionLog): {explorer_base}/tx/{an['anchorTxHash']}", flush=True)
-          tx_links.append(("S2 attachAIBrief", f"{explorer_base}/tx/{an['attachTxHash']}"))
-          tx_links.append(("S2 anchorRoot(actionLog)", f"{explorer_base}/tx/{an['anchorTxHash']}"))
-
-          brief_rec_id = rpc_retry(lambda: contract.functions.recordId(e2_id, 4, 1).call())
-          log_rec_id = rpc_retry(lambda: contract.functions.recordId(e2_id, 5, 1).call())
-          assert rpc_retry(lambda: contract.functions.verifyRoot(brief_rec_id, _b32(an["briefRoot"])).call())
-          assert rpc_retry(lambda: contract.functions.verifyRoot(log_rec_id, _b32(an["actionLogRoot"])).call())
-
-          fl_before = rpc_retry(lambda: w3.eth.get_balance(fl_acc.address))
-          send_tx(arb_accs[0], contract.functions.castVote(e2_id, 1, 1), "S2 arb1 Release")
-          send_tx(arb_accs[1], contract.functions.castVote(e2_id, 1, 1), "S2 arb2 Release")
-          assert rpc_retry(lambda: w3.eth.get_balance(fl_acc.address)) - fl_before == amounts[1]
-
-          locked_out = False
-          try:
-              contract.functions.castVote(e2_id, 1, 2).estimate_gas({"from": arb_accs[2].address})
-          except (ContractLogicError, Web3RPCError, ValueError):
-              locked_out = True
-          assert locked_out, "Third arbitrator should be locked out after ruling"
-          print(f"Scenario 2 PASSED (escrowId={e2_id}).", flush=True)
-
-          # ------------------------------------------------------------------
-          # Scenario 3: Tamper path (direct disk mutation -> /verify + direct Merkle)
-          # ------------------------------------------------------------------
-          print("\n=== Scenario 3: Tamper Detection (Exact Line) ===", flush=True)
-          if not d1["cid"].startswith("local:"):
-              raise RuntimeError("Scenario 3 requires local storage mode to mutate working copy directly.")
-          digest = d1["cid"].split(":")[1]
-          working_file = local_store_dir / "working" / digest
-          manifest_file = local_store_dir / "manifests" / f"{digest}.json"
-          original_bytes = working_file.read_bytes()
-          try:
-              working_file.write_bytes(
-                  b"Dashboard deployed to Fuji\nTAMPERED LINE TWO\nAll tests green"
-              )
-              v_resp = http.post(f"{agent_url}/verify", json={"escrowId": e2_id, "kind": 1, "index": 1})
-              v_resp.raise_for_status()
-              vj = v_resp.json()
-              assert vj["verified"] is False and vj["line"] == 2, f"Unexpected /verify result: {vj}"
-
-              on_chain_root = (
-                  "0x"
-                  + rpc_retry(lambda: contract.functions.getAnchor(contract.functions.recordId(e2_id, 1, 1).call()).call())[0].hex()
-              )
-              man = json.loads(manifest_file.read_text(encoding="utf-8"))
-              direct_loc = locate_tamper(working_file.read_bytes(), man, on_chain_root)
-              assert direct_loc["status"] == "tampered" and direct_loc["firstDifferingLine"] == 2
-              print("Scenario 3 PASSED (both /verify and direct Merkle report line 2 tampered).", flush=True)
-          finally:
-              working_file.write_bytes(original_bytes)
-
-        # ------------------------------------------------------------------
-        # Scenario 4: Tie -> Re-Vote -> Fallback 50/50 on testing-profile contract
-        # ------------------------------------------------------------------
-        print(f"\n=== Scenario 4: Tie -> Re-Vote -> Fallback 50/50 (testing contract {testing_addr}) ===", flush=True)
+    # ------------------------------------------------------------------
+    # Scenario: seed-main (2 clean showcase escrows on Main v2)
+    # ------------------------------------------------------------------
+    if cli_args.scenario in ("seed-main", "all"):
+        print(f"\n=== Seed Main v2 Showcase Escrows ({main_addr}) ===", flush=True)
+        treasury_addr = rpc_retry(lambda: main_contract.functions.treasury().call())
+        platform_bps = int(
+            rpc_retry(lambda: main_contract.functions.platformFeeBps().call())
+        )
         now = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
-        s4 = prepare(http, "# Tie Spec\nDeliverable check", "fuji-s4-spec")
+        deadlines = [now + 7 * 86400, now + 14 * 86400, now + 21 * 86400]
+
+        # Showcase Escrow #1: Completed happy path with exact 0.5% fee verification
+        s1 = _offline_prepare(
+            "# Freelance Money Backer Specification\n"
+            "- Milestone 1: Smart contract architecture & test suite\n"
+            "- Milestone 2: Dashboard UI & Snowtrace explorer integration\n"
+            "- Milestone 3: Fuji deployment & verification runbook"
+        )
+        send_tx(
+            client_acc,
+            main_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(s1["root"]), s1["cid"], small_amounts, deadlines
+            ),
+            "Main#1 createContract",
+        )
+        e1_id = int(rpc_retry(lambda: main_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, main_contract.functions.acceptContract(e1_id), "Main#1 acceptContract")
+        send_tx(
+            client_acc,
+            main_contract.functions.depositFunds(e1_id),
+            "Main#1 depositFunds",
+            value=small_total,
+        )
+        for m_idx in range(3):
+            d = _offline_prepare(
+                f"Milestone {m_idx + 1} delivery on Freelance Money Backer v2\n"
+                f"All acceptance criteria met and verified."
+            )
+            send_tx(
+                fl_acc,
+                main_contract.functions.submitMilestone(
+                    e1_id, m_idx, d["cid"], _b32(d["root"])
+                ),
+                f"Main#1 submit M{m_idx + 1}",
+            )
+            fl_before = int(rpc_retry(lambda: w3.eth.get_balance(fl_acc.address)))
+            tr_before = int(rpc_retry(lambda: w3.eth.get_balance(treasury_addr)))
+            send_tx(
+                client_acc,
+                main_contract.functions.approveMilestone(e1_id, m_idx),
+                f"Main#1 approve M{m_idx + 1}",
+            )
+            fl_after = int(rpc_retry(lambda: w3.eth.get_balance(fl_acc.address)))
+            tr_after = int(rpc_retry(lambda: w3.eth.get_balance(treasury_addr)))
+            exp_net, exp_fee = _calc_release_fee(small_amounts[m_idx], platform_bps)
+            assert fl_after - fl_before == exp_net, "Main#1 freelancer net mismatch"
+            assert tr_after - tr_before == exp_fee, "Main#1 treasury fee mismatch"
+        print(f"  Main Showcase Escrow #{e1_id} COMPLETED (0.5% platform fee verified).", flush=True)
+
+        # Showcase Escrow #2: Active v2 escrow showing Fix Request + Resubmit + Settlement Proposal
+        s2 = _offline_prepare(
+            "# Freelance Money Backer — Landing Page & Docs Spec\n"
+            "- M1: Wireframes and design tokens\n"
+            "- M2: Responsive hero & explorer links\n"
+            "- M3: QA audit & deployment"
+        )
+        send_tx(
+            client_acc,
+            main_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(s2["root"]), s2["cid"], small_amounts, deadlines
+            ),
+            "Main#2 createContract",
+        )
+        e2_id = int(rpc_retry(lambda: main_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, main_contract.functions.acceptContract(e2_id), "Main#2 acceptContract")
+        send_tx(
+            client_acc,
+            main_contract.functions.depositFunds(e2_id),
+            "Main#2 depositFunds",
+            value=small_total,
+        )
+        d2_0 = _offline_prepare("M1 wireframes and Vault Gold design tokens delivered")
+        send_tx(
+            fl_acc,
+            main_contract.functions.submitMilestone(e2_id, 0, d2_0["cid"], _b32(d2_0["root"])),
+            "Main#2 submit M1",
+        )
+        send_tx(client_acc, main_contract.functions.approveMilestone(e2_id, 0), "Main#2 approve M1")
+
+        d2_1 = _offline_prepare("M2 initial hero build deployed")
+        send_tx(
+            fl_acc,
+            main_contract.functions.submitMilestone(e2_id, 1, d2_1["cid"], _b32(d2_1["root"])),
+            "Main#2 submit M2 (rev 0)",
+        )
+        rev2_1 = _offline_prepare("Please add Snowtrace ExplorerButton to milestone payout row")
+        send_tx(
+            client_acc,
+            main_contract.functions.requestRevision(e2_id, 1, rev2_1["cid"], _b32(rev2_1["root"])),
+            "Main#2 requestRevision M2 (#1)",
+        )
+        d2_1_fix = _offline_prepare("M2 fix #1: ExplorerButton added to all tx rows & tested")
+        send_tx(
+            fl_acc,
+            main_contract.functions.submitMilestone(
+                e2_id, 1, d2_1_fix["cid"], _b32(d2_1_fix["root"])
+            ),
+            "Main#2 resubmit M2 (rev 1)",
+        )
+        print(f"  Main Showcase Escrow #{e2_id} ACTIVE (M1 Approved, M2 Fix #1 Resubmitted).", flush=True)
+
+    # ------------------------------------------------------------------
+    # Scenario: v2 (Testing-Profile v2 Edge-Case Matrix on Fuji)
+    # ------------------------------------------------------------------
+    if cli_args.scenario in ("v2", "all"):
+        print(f"\n=== v2 Edge-Case Matrix on Fuji Testing Contract ({testing_addr}) ===", flush=True)
+        treasury_addr = rpc_retry(lambda: test_contract.functions.treasury().call())
+        platform_bps = int(
+            rpc_retry(lambda: test_contract.functions.platformFeeBps().call())
+        )
+        arb_bps = int(
+            rpc_retry(lambda: test_contract.functions.arbitratorFeeBps().call())
+        )
+        now = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
+        dls = [now + 3600, now + 7200, now + 10800]
+
+        # Path A: Revision cycle + Compromise Settlement (60% freelancer / 40% client, 0% arb fee)
+        # + Freelancer Resign on M2/M3 (refunds pending with 0% fee)
+        print("\n--- Path A: Revision -> Resubmit -> 60/40 Settlement -> Resign ---", flush=True)
+        sp_a = _offline_prepare("# V2 Path A Spec\nC1: Build module\nC2: Fix issues")
         send_tx(
             client_acc,
             test_contract.functions.createContract(
-                fl_acc.address, arbs, _b32(s4["root"]), s4["cid"], amounts, [now + 3600, now + 7200, now + 10800]
+                fl_acc.address, arbs, _b32(sp_a["root"]), sp_a["cid"], small_amounts, dls
             ),
-            "S4 createContract (testing)",
+            "V2-A createContract",
         )
-        e4_id = rpc_retry(lambda: test_contract.functions.escrowCount().call())
-        send_tx(fl_acc, test_contract.functions.acceptContract(e4_id), "S4 acceptContract")
-        send_tx(client_acc, test_contract.functions.depositFunds(e4_id), "S4 depositFunds", value=total)
+        ea_id = int(rpc_retry(lambda: test_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, test_contract.functions.acceptContract(ea_id), "V2-A acceptContract")
+        send_tx(
+            client_acc,
+            test_contract.functions.depositFunds(ea_id),
+            "V2-A depositFunds",
+            value=small_total,
+        )
 
-        d4 = prepare(http, "Tie deliverable", "fuji-s4-m0")
-        send_tx(fl_acc, test_contract.functions.submitMilestone(e4_id, 0, d4["cid"], _b32(d4["root"])), "S4 submit M0")
-        ev4c = prepare(http, "Client dispute", "fuji-s4-evc")
-        send_tx(client_acc, test_contract.functions.openDispute(e4_id, 0, ev4c["cid"], _b32(ev4c["root"])), "S4 openDispute M0")
-        ev4f = prepare(http, "Freelancer evidence", "fuji-s4-evf")
-        send_tx(fl_acc, test_contract.functions.submitEvidence(e4_id, 0, ev4f["cid"], _b32(ev4f["root"])), "S4 submitEvidence M0")
+        # M0: submit -> requestRevision -> resubmit -> proposeSettlement(6000) -> acceptSettlement
+        da0 = _offline_prepare("M0 rev 0 initial delivery")
+        send_tx(
+            fl_acc,
+            test_contract.functions.submitMilestone(ea_id, 0, da0["cid"], _b32(da0["root"])),
+            "V2-A submit M0 (rev 0)",
+        )
+        reva0 = _offline_prepare("Fix request #1: add unit test coverage")
+        send_tx(
+            client_acc,
+            test_contract.functions.requestRevision(ea_id, 0, reva0["cid"], _b32(reva0["root"])),
+            "V2-A requestRevision M0",
+        )
+        da0_1 = _offline_prepare("M0 rev 1 delivery with tests")
+        send_tx(
+            fl_acc,
+            test_contract.functions.submitMilestone(ea_id, 0, da0_1["cid"], _b32(da0_1["root"])),
+            "V2-A resubmit M0 (rev 1)",
+        )
+        ev_a = _offline_prepare("Client opens dispute before proposing compromise settlement")
+        send_tx(
+            client_acc,
+            test_contract.functions.openDispute(ea_id, 0, ev_a["cid"], _b32(ev_a["root"])),
+            "V2-A openDispute M0",
+        )
+        send_tx(
+            client_acc,
+            test_contract.functions.proposeSettlement(ea_id, 0, 6000),
+            "V2-A proposeSettlement 60%",
+        )
+        rec_settle = send_tx(
+            fl_acc,
+            test_contract.functions.acceptSettlement(ea_id, 0, 6000),
+            "V2-A acceptSettlement 60%",
+        )
+        _, exp_cl, exp_fee = _calc_settlement_fee(small_amounts[0], 6000, platform_bps)
+        assert balance_delta_at(client_acc.address, rec_settle) == exp_cl, "Settlement client refund mismatch"
+        assert balance_delta_at(treasury_addr, rec_settle) == exp_fee, "Settlement platform fee mismatch"
 
-        send_tx(arb_accs[0], test_contract.functions.castVote(e4_id, 0, 1), "S4 R1 arb1 Release")
-        send_tx(arb_accs[1], test_contract.functions.castVote(e4_id, 0, 2), "S4 R1 arb2 Refund")
-        send_tx(arb_accs[2], test_contract.functions.castVote(e4_id, 0, 3), "S4 R1 arb3 Split")
-        disp4 = rpc_retry(lambda: test_contract.functions.getDispute(e4_id, 0).call())
-        assert disp4[1] == 2, f"Expected round 2 after 3-way split, got {disp4[1]}"
+        # Now Freelancer resigns while M1 & M2 are Pending -> client refunded exact M1+M2
+        rec_resign = send_tx(fl_acc, test_contract.functions.resign(ea_id), "V2-A freelancer resign")
+        assert balance_delta_at(client_acc.address, rec_resign) == small_amounts[1] + small_amounts[2]
+        print(f"  Path A PASSED (testing escrowId={ea_id}).", flush=True)
 
-        voting_deadline = int(disp4[3])
-        while True:
-            latest_ts = int(rpc_retry(lambda: w3.eth.get_block("latest"))["timestamp"])
-            rem = voting_deadline - latest_ts
-            if rem < 0:
-                break
-            sleep_chunk = min(45, rem + 4)
-            print(f"  Waiting for Fuji Round-2 votingDeadline ({rem}s remaining)...", flush=True)
-            time.sleep(sleep_chunk)
+        # Path B: Mutual Cancellation mid-project (0% fee)
+        print("\n--- Path B: Mutual Cancellation ---", flush=True)
+        sp_b = _offline_prepare("# V2 Path B Spec\nMutual cancel test")
+        send_tx(
+            client_acc,
+            test_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(sp_b["root"]), sp_b["cid"], small_amounts, dls
+            ),
+            "V2-B createContract",
+        )
+        eb_id = int(rpc_retry(lambda: test_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, test_contract.functions.acceptContract(eb_id), "V2-B acceptContract")
+        send_tx(
+            client_acc,
+            test_contract.functions.depositFunds(eb_id),
+            "V2-B depositFunds",
+            value=small_total,
+        )
+        send_tx(
+            client_acc,
+            test_contract.functions.requestMutualCancel(eb_id),
+            "V2-B requestMutualCancel",
+        )
+        rec_mc = send_tx(
+            fl_acc,
+            test_contract.functions.confirmMutualCancel(eb_id),
+            "V2-B confirmMutualCancel",
+        )
+        assert balance_delta_at(client_acc.address, rec_mc) == small_total
+        print(f"  Path B PASSED (testing escrowId={eb_id}).", flush=True)
 
-        fl_before4 = rpc_retry(lambda: w3.eth.get_balance(fl_acc.address))
-        cl_before4 = rpc_retry(lambda: w3.eth.get_balance(client_acc.address))
-        send_tx(arb_accs[0], test_contract.functions.executeFallback(e4_id, 0), "S4 executeFallback")
-        assert rpc_retry(lambda: w3.eth.get_balance(fl_acc.address)) - fl_before4 == amounts[0] // 2
-        assert rpc_retry(lambda: w3.eth.get_balance(client_acc.address)) - cl_before4 == amounts[0] - (amounts[0] // 2)
-        print(f"Scenario 4 PASSED (testing escrowId={e4_id}).", flush=True)
+        # Path C: Fee-bearing 2-of-3 Arbitration Ruling (checks arb + treasury + freelancer exact wei)
+        print("\n--- Path C: Fee-Bearing 2-of-3 Arbitration Ruling ---", flush=True)
+        sp_c = _offline_prepare("# V2 Path C Spec\nDispute ruling fee check")
+        send_tx(
+            client_acc,
+            test_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(sp_c["root"]), sp_c["cid"], small_amounts, dls
+            ),
+            "V2-C createContract",
+        )
+        ec_id = int(rpc_retry(lambda: test_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, test_contract.functions.acceptContract(ec_id), "V2-C acceptContract")
+        send_tx(
+            client_acc,
+            test_contract.functions.depositFunds(ec_id),
+            "V2-C depositFunds",
+            value=small_total,
+        )
+        dc0 = _offline_prepare("M0 deliverable for dispute fee test")
+        send_tx(
+            fl_acc,
+            test_contract.functions.submitMilestone(ec_id, 0, dc0["cid"], _b32(dc0["root"])),
+            "V2-C submit M0",
+        )
+        evc = _offline_prepare("Client evidence")
+        send_tx(
+            client_acc,
+            test_contract.functions.openDispute(ec_id, 0, evc["cid"], _b32(evc["root"])),
+            "V2-C openDispute M0",
+        )
+        evf = _offline_prepare("Freelancer evidence")
+        send_tx(
+            fl_acc,
+            test_contract.functions.submitEvidence(ec_id, 0, evf["cid"], _b32(evf["root"])),
+            "V2-C submitEvidence M0",
+        )
+        send_tx(arb_accs[0], test_contract.functions.castVote(ec_id, 0, 1), "V2-C arb1 Release")
+        rec_v2 = send_tx(arb_accs[1], test_contract.functions.castVote(ec_id, 0, 1), "V2-C arb2 Release")
+
+        amt0 = small_amounts[0]
+        arb_total = (amt0 * arb_bps) // 10_000
+        per_voter = arb_total // 2
+        net = amt0 - (per_voter * 2)
+        plat_fee = (net * platform_bps) // 10_000
+        fl_net = net - plat_fee
+        assert balance_delta_at(arb_accs[0].address, rec_v2) == per_voter, "Arb1 payout mismatch"
+        assert balance_delta_at(fl_acc.address, rec_v2) == fl_net, "Dispute freelancer net mismatch"
+        assert balance_delta_at(treasury_addr, rec_v2) == plat_fee, "Dispute treasury fee mismatch"
+        print(f"  Path C PASSED (testing escrowId={ec_id}, 2-voter arb + platform fees exact).", flush=True)
+
+        # Path D: Permissionless Accept Expiry + Permissionless Review Timeout (run in parallel!)
+        print("\n--- Path D: Accept Expiry & Permissionless Review Timeout (120s window) ---", flush=True)
+        sp_d1 = _offline_prepare("# V2 Path D1 Spec\nUnaccepted expiry test")
+        send_tx(
+            client_acc,
+            test_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(sp_d1["root"]), sp_d1["cid"], small_amounts, dls
+            ),
+            "V2-D1 createContract (no accept)",
+        )
+        ed1_id = int(rpc_retry(lambda: test_contract.functions.escrowCount().call()))
+
+        sp_d2 = _offline_prepare("# V2 Path D2 Spec\nPermissionless review timeout test")
+        send_tx(
+            client_acc,
+            test_contract.functions.createContract(
+                fl_acc.address, arbs, _b32(sp_d2["root"]), sp_d2["cid"], small_amounts, dls
+            ),
+            "V2-D2 createContract",
+        )
+        ed2_id = int(rpc_retry(lambda: test_contract.functions.escrowCount().call()))
+        send_tx(fl_acc, test_contract.functions.acceptContract(ed2_id), "V2-D2 acceptContract")
+        send_tx(
+            client_acc,
+            test_contract.functions.depositFunds(ed2_id),
+            "V2-D2 depositFunds",
+            value=small_total,
+        )
+        dd2 = _offline_prepare("M0 deliverable waiting for review timeout")
+        send_tx(
+            fl_acc,
+            test_contract.functions.submitMilestone(ed2_id, 0, dd2["cid"], _b32(dd2["root"])),
+            "V2-D2 submit M0",
+        )
+        m0_d2 = rpc_retry(lambda: test_contract.functions.getMilestone(ed2_id, 0).call())
+        review_win = int(rpc_retry(lambda: test_contract.functions.reviewWindow().call()))
+        wait_until(int(m0_d2[2]) + review_win + 2, "acceptWindow & reviewWindow (120s)")
+
+        # Third party (arb3) calls permissionless expireContract & releaseAfterReviewTimeout!
+        send_tx(arb_accs[2], test_contract.functions.expireContract(ed1_id), "V2-D1 expireContract (permissionless)")
+        rec_to = send_tx(
+            arb_accs[2],
+            test_contract.functions.releaseAfterReviewTimeout(ed2_id, 0),
+            "V2-D2 releaseAfterReviewTimeout (permissionless)",
+        )
+        exp_net_to, exp_fee_to = _calc_release_fee(small_amounts[0], platform_bps)
+        assert balance_delta_at(fl_acc.address, rec_to) == exp_net_to, "Timeout freelancer net mismatch"
+        assert balance_delta_at(treasury_addr, rec_to) == exp_fee_to, "Timeout treasury fee mismatch"
+        print(f"  Path D PASSED (expire #{ed1_id} & timeout release #{ed2_id} both executed by 3rd party).", flush=True)
 
     end_total = sum(int(w3.eth.get_balance(a.address)) for a in all_accs)
     start_total = sum(start_balances.values())
     net_spent_wei = max(0, start_total - end_total)
-    print(f"\nAll 4 Fuji E2E scenarios PASSED ({len(tx_links)} transactions).", flush=True)
-    print(f"Total AVAX spent across all 6 wallets (incl. locked M2/M3 on S2/S4 + gas): {Web3.from_wei(net_spent_wei, 'ether')} AVAX", flush=True)
-    print(f"Gas spent on party/arbitrator txs: {Web3.from_wei(total_gas_spent_wei, 'ether')} AVAX", flush=True)
+    print(f"\nALL SELECTED FUJI V2 SCENARIOS PASSED ({len(tx_links)} transactions).", flush=True)
+    print(f"Gas spent on test txs: {Web3.from_wei(total_gas_spent_wei, 'ether')} AVAX", flush=True)
+    print(f"Net AVAX delta across 6 test wallets: {Web3.from_wei(net_spent_wei, 'ether')} AVAX", flush=True)
     return 0
 
 

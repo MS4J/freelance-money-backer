@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useState } from "react";
-import { explorerTxUrl } from "@/lib/config";
+import { ExplorerButton } from "./ExplorerButton";
 
 export interface ToastItem {
   id: string;
@@ -90,14 +90,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 <p className="font-mono text-xs font-bold uppercase tracking-wider">{t.title}</p>
                 {t.detail && <p className="mt-1 text-xs opacity-90">{t.detail}</p>}
                 {t.txHash && (
-                  <a
-                    href={explorerTxUrl(t.txHash)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1.5 inline-block font-mono text-xs font-bold underline"
-                  >
-                    View transaction ↗
-                  </a>
+                  <div className="mt-2">
+                    <ExplorerButton
+                      kind="tx"
+                      value={t.txHash}
+                      label="View tx on Explorer"
+                    />
+                  </div>
                 )}
               </div>
               <button

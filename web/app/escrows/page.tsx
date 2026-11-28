@@ -4,13 +4,19 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getEscrowSummary, getUserEscrowIds, type EscrowView } from "@/lib/chain";
-import { CONTRACT_ADDRESS, formatApproxUsd, formatAvax, shortAddr } from "@/lib/config";
+import {
+  CONTRACT_ADDRESS,
+  formatApproxUsd,
+  formatAvax,
+  shortAddr,
+} from "@/lib/config";
 import { detectRole, ESCROW_STATUS_LABELS } from "@/lib/validation";
+import { ExplorerButton } from "@/components/ExplorerButton";
 import { useWallet } from "@/components/WalletProvider";
 
 export default function EscrowsPage() {
   const router = useRouter();
-  const { account } = useWallet();
+  const { account, connect } = useWallet();
   const [escrows, setEscrows] = useState<EscrowView[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +36,10 @@ export default function EscrowsPage() {
         if (active) setEscrows(list.reverse());
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load escrows.");
+        if (active)
+          setError(
+            err instanceof Error ? err.message : "Failed to load escrows."
+          );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -57,19 +66,32 @@ export default function EscrowsPage() {
             MY <em className="not-italic text-[var(--gold)]">ESCROWS</em>
           </h1>
           <div className="neo-title-rule mt-3" aria-hidden="true" />
-          <p className="mt-3 text-sm text-[var(--muted-on-dark)]">
-            Contracts where your connected wallet is client or freelancer, or open any escrow ID read-only.
-          </p>
         </div>
-        <Link href="/new" className="neo-btn-gold inline-flex min-h-10 items-center px-4 py-2 text-xs">
-          + New Escrow
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExplorerButton
+            kind="contract"
+            value={CONTRACT_ADDRESS}
+            label="Contract on Explorer"
+          />
+          <Link
+            href="/new"
+            className="neo-btn-gold inline-flex min-h-10 items-center px-4 py-2 text-xs"
+          >
+            + Create an escrow
+          </Link>
+        </div>
       </div>
 
-      <form onSubmit={handleLookup} className="neo-ink-card flex flex-wrap items-end gap-3 p-4">
+      <form
+        onSubmit={handleLookup}
+        className="neo-ink-card flex flex-wrap items-end gap-3 p-4"
+      >
         <div>
-          <label htmlFor="lookup-escrow-id" className="block font-mono text-[11px] uppercase tracking-wider text-[var(--muted-on-dark)]">
-            Open any Escrow ID (read-only)
+          <label
+            htmlFor="lookup-escrow-id"
+            className="block font-mono text-[11px] uppercase tracking-wider text-[var(--muted-on-dark)]"
+          >
+            Open any Escrow ID
           </label>
           <input
             id="lookup-escrow-id"
@@ -79,46 +101,68 @@ export default function EscrowsPage() {
             pattern="\d+"
             value={lookupId}
             onChange={(e) => setLookupId(e.target.value)}
-            placeholder="e.g. 3 or 4"
+            placeholder="e.g. 1"
             className="neo-input mt-1.5 min-h-10 px-3 py-1.5 font-mono text-sm"
           />
         </div>
-        <button type="submit" className="neo-btn-paper min-h-10 px-4 py-1.5 text-xs">
-          Inspect Escrow ↗
+        <button
+          type="submit"
+          className="neo-btn-paper min-h-10 px-4 py-1.5 text-xs"
+        >
+          Open Escrow ↗
         </button>
       </form>
 
-      {!CONTRACT_ADDRESS && (
-        <div className="border-2 border-[var(--warning)] bg-[var(--warning-bg)] p-4 font-mono text-xs text-[var(--warning-text)]">
-          Contract address is not configured yet (`NEXT_PUBLIC_CONTRACT_ADDRESS`).
-        </div>
-      )}
-
       {!account && (
-        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
-          Connect MetaMask to list your escrows automatically, or enter an Escrow ID above to inspect read-only.
+        <div className="neo-ink-card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-[var(--muted-on-dark)]">
+          <span>Connect your wallet to list your escrows automatically.</span>
+          <button
+            type="button"
+            onClick={() => connect()}
+            className="neo-btn-gold px-4 py-2 text-xs"
+          >
+            Connect MetaMask
+          </button>
         </div>
       )}
 
-      {loading && <p className="font-mono text-xs uppercase text-[var(--muted-on-dark)]">Loading escrows from Fuji...</p>}
+      {loading && (
+        <p className="font-mono text-xs uppercase text-[var(--muted-on-dark)]">
+          Loading escrows from Avalanche Fuji...
+        </p>
+      )}
       {error && (
-        <p role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]">
+        <p
+          role="alert"
+          className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]"
+        >
           {error}
         </p>
       )}
 
-      {account && !loading && escrows.length === 0 && !error && CONTRACT_ADDRESS && (
-        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
-          No escrows found for <code className="font-mono text-[var(--paper)]">{shortAddr(account)}</code>.{" "}
-          <Link href="/new" className="font-bold text-[var(--gold)] underline">
-            Create your first escrow ↗
+      {account && !loading && escrows.length === 0 && !error && (
+        <div className="neo-ink-card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-[var(--muted-on-dark)]">
+          <span>
+            No escrows yet for{" "}
+            <code className="font-mono text-[var(--paper)]">
+              {shortAddr(account)}
+            </code>
+            .
+          </span>
+          <Link href="/new" className="neo-btn-gold px-4 py-2 text-xs">
+            Create an escrow ↗
           </Link>
         </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
         {escrows.map((e) => {
-          const role = detectRole(account, e.client, e.freelancer, e.arbitrators);
+          const role = detectRole(
+            account,
+            e.client,
+            e.freelancer,
+            e.arbitrators
+          );
           const statusLabel = ESCROW_STATUS_LABELS[e.status] ?? "Unknown";
           return (
             <Link
@@ -148,7 +192,8 @@ export default function EscrowsPage() {
                   ({formatApproxUsd(e.totalAmount)})
                 </p>
                 <p className="font-mono text-[11px]">
-                  Client: {shortAddr(e.client)} · Freelancer: {shortAddr(e.freelancer)}
+                  Client: {shortAddr(e.client)} · Freelancer:{" "}
+                  {shortAddr(e.freelancer)}
                 </p>
               </div>
             </Link>

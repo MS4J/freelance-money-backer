@@ -1,1 +1,1 @@
-# Freelance Escrow AI Agent package
+# Freelance Money Backer AI Assistant package

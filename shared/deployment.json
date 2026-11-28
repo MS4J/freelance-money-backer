@@ -1,15 +1,24 @@
 {
+  "version": 2,
+  "product": "Freelance Money Backer",
   "chainId": 43113,
   "network": "avalanche-fuji",
-  "address": "0x1F89e34895fE620936aA5B2a46A833978A205b49",
-  "deployTxHash": "0x95b709a1776297651f9bddc3a79518911b70f35dc99be44c5bb3a7a92884322d",
-  "deployBlock": 61736810,
+  "address": "0x51458d645b20C0e2AE427CE5F30371C86Cf301AC",
+  "deployTxHash": "0x7671e6951e144d4b3259c62effe8412f60115607069e2b5cedaa09d23e2c6b56",
+  "deployBlock": 61755958,
   "aiAgent": "0x3275F9E242cB235759AF9Cd3E3051607546CE7aA",
+  "treasury": "0xa7670bB61737cdFe5B2Fb924F8311179F842Cc44",
   "windows": {
+    "accept": 604800,
+    "funding": 604800,
     "review": 604800,
+    "revision": 432000,
     "evidence": 172800,
     "voting": 259200,
     "grace": 259200
   },
+  "maxRevisions": 2,
+  "arbitratorFeeBps": 200,
+  "platformFeeBps": 50,
   "explorerBase": "https://testnet.snowtrace.io"
 }

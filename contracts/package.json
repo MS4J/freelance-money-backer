@@ -1,7 +1,7 @@
 {
   "name": "freelance-escrow-contracts",
   "version": "1.0.0",
-  "description": "FreelanceEscrow smart contract (Avalanche Fuji)",
+  "description": "Freelance Money Backer smart contract (Avalanche Fuji)",
   "main": "index.js",
   "scripts": {
     "test": "hardhat test",

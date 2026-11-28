@@ -3,7 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FUJI_CHAIN_ID, shortAddr } from "@/lib/config";
+import { APP_NAME, APP_SHORT_NAME, FUJI_CHAIN_ID, shortAddr } from "@/lib/config";
+import { ExplorerButton } from "./ExplorerButton";
 import { useWallet } from "./WalletProvider";
 
 export function Navbar() {
@@ -36,19 +37,19 @@ export function Navbar() {
       <div className="relative z-10 flex flex-col gap-5 p-5 lg:p-7">
         {/* Brand Block */}
         <div className="flex items-center justify-between gap-3 lg:flex-col lg:items-start">
-          <Link href="/" className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3" title={APP_NAME}>
             <span
               aria-hidden="true"
-              className="flex h-12 w-12 -rotate-3 items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-sm font-bold text-[var(--ink)] shadow-[4px_4px_0_#131313]"
+              className="flex h-12 w-12 -rotate-3 items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-xs font-bold text-[var(--ink)] shadow-[4px_4px_0_#131313]"
             >
-              ME
+              FMB
             </span>
             <div>
               <span className="font-display block text-2xl leading-none text-[var(--ink)]">
-                MilestoneEscrow
+                {APP_SHORT_NAME}
               </span>
-              <span className="mt-1 block font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--ink)]/80">
-                AVALANCHE FUJI · {FUJI_CHAIN_ID}
+              <span className="mt-1 block font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--ink)]/85">
+                {APP_NAME}
               </span>
             </div>
           </Link>
@@ -121,8 +122,14 @@ export function Navbar() {
 
         {account ? (
           <div className="mt-2.5 space-y-2">
-            <div className="border border-[var(--border-bright)] bg-[var(--ink-surface)] px-2.5 py-2 font-mono text-xs text-[var(--paper)]">
-              {shortAddr(account)}
+            <div className="flex items-center justify-between gap-2 border border-[var(--border-bright)] bg-[var(--ink-surface)] px-2.5 py-2 font-mono text-xs text-[var(--paper)]">
+              <span>{shortAddr(account)}</span>
+              <ExplorerButton
+                kind="address"
+                value={account}
+                variant="icon"
+                label="View connected wallet on Explorer"
+              />
             </div>
             {isWrongNetwork && (
               <button

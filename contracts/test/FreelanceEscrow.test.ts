@@ -1,599 +1,667 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { loadFixture, time } from "@nomicfoundation/hardhat-toolbox/network-helpers";
+import { time } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 
 const DAY = 86400;
-const REVIEW = 7 * DAY;
-const EVIDENCE = 2 * DAY;
-const VOTING = 3 * DAY;
-const GRACE = 3 * DAY;
-const AMOUNTS = [ethers.parseEther("0.2"), ethers.parseEther("0.4"), ethers.parseEther("0.4")];
-const TOTAL = AMOUNTS[0] + AMOUNTS[1] + AMOUNTS[2];
+const DEFAULT_WINDOWS: [number, number, number, number, number, number, number] = [
+  7 * DAY, // acceptWindow
+  7 * DAY, // fundingWindow
+  7 * DAY, // reviewWindow
+  5 * DAY, // revisionWindow
+  2 * DAY, // evidenceWindow
+  3 * DAY, // votingWindow
+  3 * DAY, // graceWindow
+];
 
-const ES = { None: 0n, Created: 1n, Accepted: 2n, Funded: 3n, Completed: 4n, Cancelled: 5n };
-const MS = { Pending: 0n, Submitted: 1n, Approved: 2n, Disputed: 3n, Resolved: 4n, Refunded: 5n };
-const O = { None: 0, Release: 1, Refund: 2, Split: 3 };
-const REC = { None: 0, Approve: 1, Partial: 2, Refund: 3 };
-const RK = { Spec: 0, Delivery: 1, EvidenceClient: 2, EvidenceFreelancer: 3, AIBrief: 4, AIActionLog: 5 };
+const SPEC_ROOT = ethers.keccak256(ethers.toUtf8Bytes("spec-v2"));
+const DELIV_ROOT = (tag: string) => ethers.keccak256(ethers.toUtf8Bytes(`deliv-${tag}`));
+const EV_ROOT = (tag: string) => ethers.keccak256(ethers.toUtf8Bytes(`ev-${tag}`));
+const REV_ROOT = (tag: string) => ethers.keccak256(ethers.toUtf8Bytes(`rev-${tag}`));
+const BRIEF_ROOT = ethers.keccak256(ethers.toUtf8Bytes("brief-v2"));
+const LOG_ROOT = ethers.keccak256(ethers.toUtf8Bytes("log-v2"));
 
-const h = (s: string) => ethers.keccak256(ethers.toUtf8Bytes(s));
-const flipBit = (hex: string) => {
-  const b = ethers.getBytes(hex);
-  b[31] ^= 0x01;
-  return ethers.hexlify(b);
+// MilestoneStatus enum in v2:
+// 0 Pending, 1 Submitted, 2 RevisionRequested, 3 Approved, 4 Disputed, 5 Resolved, 6 Refunded
+const MS = {
+  Pending: 0n,
+  Submitted: 1n,
+  RevisionRequested: 2n,
+  Approved: 3n,
+  Disputed: 4n,
+  Resolved: 5n,
+  Refunded: 6n,
 };
 
-async function futureDeadlines(): Promise<[number, number, number]> {
+const ES = {
+  None: 0n,
+  Created: 1n,
+  Accepted: 2n,
+  Funded: 3n,
+  Completed: 4n,
+  Cancelled: 5n,
+};
+
+async function deployFixture(
+  windows = DEFAULT_WINDOWS,
+  maxRevisions = 2,
+  arbFeeBps = 200,
+  platFeeBps = 50
+) {
+  const [owner, agent, treasury, client, freelancer, a1, a2, a3, outsider, newTreasury] =
+    await ethers.getSigners();
+  const Factory = await ethers.getContractFactory("FreelanceEscrow");
+  const escrow: any = await Factory.deploy(
+    agent.address,
+    treasury.address,
+    windows,
+    maxRevisions,
+    arbFeeBps,
+    platFeeBps
+  );
+  await escrow.waitForDeployment();
+  return {
+    escrow,
+    owner,
+    agent,
+    treasury,
+    client,
+    freelancer,
+    a1,
+    a2,
+    a3,
+    outsider,
+    newTreasury,
+  };
+}
+
+async function createAndFund(
+  fx: Awaited<ReturnType<typeof deployFixture>>,
+  amounts: [bigint, bigint, bigint] = [
+    ethers.parseEther("0.4"),
+    ethers.parseEther("0.4"),
+    ethers.parseEther("0.2"),
+  ]
+) {
   const now = await time.latest();
-  return [now + 10 * DAY, now + 20 * DAY, now + 30 * DAY];
+  const deadlines: [number, number, number] = [
+    now + 10 * DAY,
+    now + 20 * DAY,
+    now + 30 * DAY,
+  ];
+  await fx.escrow
+    .connect(fx.client)
+    .createContract(
+      fx.freelancer.address,
+      [fx.a1.address, fx.a2.address, fx.a3.address],
+      SPEC_ROOT,
+      "cid:spec",
+      amounts,
+      deadlines
+    );
+  const id: bigint = await fx.escrow.escrowCount();
+  await fx.escrow.connect(fx.freelancer).acceptContract(id);
+  const total = amounts[0] + amounts[1] + amounts[2];
+  await fx.escrow.connect(fx.client).depositFunds(id, { value: total });
+  return { id, amounts, deadlines, total };
 }
 
-async function deployFixture() {
-  const signers = await ethers.getSigners();
-  const [owner, agent, client, freelancer, a1, a2, a3, outsider] = signers;
-  const escrow: any = await (
-    await ethers.getContractFactory("FreelanceEscrow")
-  ).deploy(agent.address, REVIEW, EVIDENCE, VOTING, GRACE);
-  return { escrow, signers, owner, agent, client, freelancer, a1, a2, a3, outsider };
-}
-
-type F = Awaited<ReturnType<typeof deployFixture>>;
-
-async function create(f: F, opts: { freelancer?: string; amounts?: bigint[] } = {}) {
-  const fl = opts.freelancer ?? f.freelancer.address;
-  await f.escrow
-    .connect(f.client)
-    .createContract(fl, [f.a1.address, f.a2.address, f.a3.address], h("spec"), "bafySpec", opts.amounts ?? AMOUNTS, await futureDeadlines());
-  return await f.escrow.escrowCount();
-}
-
-async function createdFixture() {
-  const f = await deployFixture();
-  const id = await create(f);
-  return { ...f, id };
-}
-async function fundedFixture() {
-  const f = await createdFixture();
-  await f.escrow.connect(f.freelancer).acceptContract(f.id);
-  await f.escrow.connect(f.client).depositFunds(f.id, { value: TOTAL });
-  return f;
-}
-async function submittedFixture() {
-  const f = await fundedFixture();
-  await f.escrow.connect(f.freelancer).submitMilestone(f.id, 0, "bafyM0", h("delivery-0"));
-  return f;
-}
-async function disputedFixture() {
-  const f = await submittedFixture();
-  await f.escrow.connect(f.client).openDispute(f.id, 0, "bafyEvC", h("evidence-client"));
-  return f;
-}
-async function votingOpenFixture() {
-  const f = await disputedFixture();
-  await f.escrow.connect(f.freelancer).submitEvidence(f.id, 0, "bafyEvF", h("evidence-freelancer"));
-  return f;
-}
-
-/** balance == unreleased milestone amounts across Funded escrows + sum(pendingWithdrawals) */
-async function expectInvariant(f: F, extra: string[] = []) {
-  let locked = 0n;
-  const n = await f.escrow.escrowCount();
-  for (let id = 1n; id <= n; id++) {
-    const e = await f.escrow.getEscrow(id);
-    if (e.status !== ES.Funded) continue;
-    for (let i = 0; i < 3; i++) {
-      const m = await f.escrow.getMilestone(id, i);
-      if ([MS.Pending, MS.Submitted, MS.Disputed].includes(m.status)) locked += m.amount;
+async function assertBalanceInvariant(escrow: any, accounts: string[]) {
+  const count: bigint = await escrow.escrowCount();
+  let expectedUnreleased = 0n;
+  for (let id = 1n; id <= count; id++) {
+    const e = await escrow.getEscrow(id);
+    if (e.status === ES.Funded) {
+      for (let i = 0; i < 3; i++) {
+        const m = await escrow.getMilestone(id, i);
+        if (m.status === MS.Pending || m.status === MS.Submitted || m.status === MS.RevisionRequested || m.status === MS.Disputed) {
+          expectedUnreleased += m.amount;
+        }
+      }
     }
   }
-  let pending = 0n;
-  for (const a of [...f.signers.map((s) => s.address), ...extra]) pending += await f.escrow.pendingWithdrawals(a);
-  expect(await ethers.provider.getBalance(await f.escrow.getAddress())).to.equal(locked + pending);
+  let expectedPending = 0n;
+  for (const addr of accounts) {
+    expectedPending += await escrow.pendingWithdrawals(addr);
+  }
+  const actualBalance = await ethers.provider.getBalance(await escrow.getAddress());
+  expect(actualBalance).to.equal(expectedUnreleased + expectedPending);
 }
 
-describe("FreelanceEscrow", () => {
-  describe("Deployment & admin", () => {
-    it("stores windows and agent", async () => {
-      const { escrow, agent, owner } = await loadFixture(deployFixture);
-      expect(await escrow.reviewWindow()).to.equal(REVIEW);
-      expect(await escrow.evidenceWindow()).to.equal(EVIDENCE);
-      expect(await escrow.votingWindow()).to.equal(VOTING);
-      expect(await escrow.gracePeriod()).to.equal(GRACE);
-      expect(await escrow.aiAgent()).to.equal(agent.address);
-      expect(await escrow.owner()).to.equal(owner.address);
-    });
-    it("rejects zero agent and zero windows", async () => {
-      const Fac = await ethers.getContractFactory("FreelanceEscrow");
-      const { escrow } = await loadFixture(deployFixture);
-      await expect(Fac.deploy(ethers.ZeroAddress, 1, 1, 1, 1)).to.be.revertedWithCustomError(escrow, "ZeroAddress");
-      await expect(Fac.deploy(ethers.Wallet.createRandom().address, 1, 0, 1, 1)).to.be.revertedWithCustomError(escrow, "InvalidWindow");
-    });
-    it("owner rotates the AI agent; others cannot", async () => {
-      const { escrow, owner, agent, outsider } = await loadFixture(deployFixture);
-      await expect(escrow.connect(owner).setAIAgent(outsider.address))
-        .to.emit(escrow, "AIAgentUpdated")
-        .withArgs(agent.address, outsider.address);
-      await expect(escrow.connect(agent).setAIAgent(agent.address)).to.be.revertedWithCustomError(escrow, "OwnableUnauthorizedAccount");
-      await expect(escrow.connect(owner).setAIAgent(ethers.ZeroAddress)).to.be.revertedWithCustomError(escrow, "ZeroAddress");
-    });
-    it("rejects plain AVAX transfers", async () => {
-      const { escrow, outsider } = await loadFixture(deployFixture);
-      await expect(outsider.sendTransaction({ to: await escrow.getAddress(), value: 1n })).to.be.reverted;
-    });
-  });
+describe("Freelance Money Backer (FreelanceEscrow v2)", () => {
+  describe("Deployment, constructor guards & snapshotted terms", () => {
+    it("stores defaults, enforces caps, and snapshots terms per escrow", async () => {
+      const fx = await deployFixture();
+      expect(await fx.escrow.acceptWindow()).to.equal(7 * DAY);
+      expect(await fx.escrow.fundingWindow()).to.equal(7 * DAY);
+      expect(await fx.escrow.reviewWindow()).to.equal(7 * DAY);
+      expect(await fx.escrow.revisionWindow()).to.equal(5 * DAY);
+      expect(await fx.escrow.evidenceWindow()).to.equal(2 * DAY);
+      expect(await fx.escrow.votingWindow()).to.equal(3 * DAY);
+      expect(await fx.escrow.graceWindow()).to.equal(3 * DAY);
+      expect(await fx.escrow.maxRevisions()).to.equal(2);
+      expect(await fx.escrow.arbitratorFeeBps()).to.equal(200);
+      expect(await fx.escrow.platformFeeBps()).to.equal(50);
+      expect(await fx.escrow.treasury()).to.equal(fx.treasury.address);
 
-  describe("Happy path", () => {
-    it("create -> accept -> deposit -> 3 milestones approved -> Completed, reputation updated", async () => {
-      const f = await loadFixture(createdFixture);
-      const { escrow, client, freelancer, id } = f;
-      expect((await escrow.getEscrow(id)).status).to.equal(ES.Created);
-      expect(await escrow.getUserEscrows(client.address)).to.deep.equal([id]);
-      expect(await escrow.getUserEscrows(freelancer.address)).to.deep.equal([id]);
+      const Factory = await ethers.getContractFactory("FreelanceEscrow");
+      await expect(
+        Factory.deploy(ethers.ZeroAddress, fx.treasury.address, DEFAULT_WINDOWS, 2, 200, 50)
+      ).to.be.revertedWithCustomError(fx.escrow, "ZeroAddress");
+      await expect(
+        Factory.deploy(fx.agent.address, ethers.ZeroAddress, DEFAULT_WINDOWS, 2, 200, 50)
+      ).to.be.revertedWithCustomError(fx.escrow, "ZeroAddress");
+      await expect(
+        Factory.deploy(fx.agent.address, fx.treasury.address, DEFAULT_WINDOWS, 2, 501, 50)
+      ).to.be.revertedWithCustomError(fx.escrow, "InvalidFee");
+      await expect(
+        Factory.deploy(fx.agent.address, fx.treasury.address, DEFAULT_WINDOWS, 2, 200, 201)
+      ).to.be.revertedWithCustomError(fx.escrow, "InvalidFee");
+      await expect(
+        Factory.deploy(fx.agent.address, fx.treasury.address, DEFAULT_WINDOWS, 3, 200, 50)
+      ).to.be.revertedWithCustomError(fx.escrow, "InvalidMaxRevisions");
 
-      await expect(escrow.connect(freelancer).acceptContract(id)).to.emit(escrow, "EscrowAccepted").withArgs(id, freelancer.address);
-      const dep = escrow.connect(client).depositFunds(id, { value: TOTAL });
-      await expect(dep).to.changeEtherBalances([client, escrow], [-TOTAL, TOTAL]);
-      await expect(dep).to.emit(escrow, "FundsLocked").withArgs(id, TOTAL);
-      await expectInvariant(f);
+      // Create escrow 1, then change owner fees & treasury -> escrow 1 keeps snapshot, escrow 2 gets new values
+      const { id: id1 } = await createAndFund(fx);
+      await expect(fx.escrow.connect(fx.outsider).setFees(100, 25)).to.be.reverted;
+      await expect(fx.escrow.connect(fx.owner).setFees(501, 50)).to.be.revertedWithCustomError(fx.escrow, "InvalidFee");
+      await expect(fx.escrow.connect(fx.owner).setFees(300, 100)).to.emit(fx.escrow, "FeesUpdated").withArgs(300, 100);
+      await expect(fx.escrow.connect(fx.owner).setTreasury(fx.newTreasury.address))
+        .to.emit(fx.escrow, "TreasuryUpdated")
+        .withArgs(fx.treasury.address, fx.newTreasury.address);
 
-      for (let i = 0; i < 3; i++) {
-        await expect(escrow.connect(freelancer).submitMilestone(id, i, `bafyM${i}`, h(`d${i}`)))
-          .to.emit(escrow, "MilestoneSubmitted")
-          .withArgs(id, i, `bafyM${i}`, h(`d${i}`));
-        const tx = escrow.connect(client).approveMilestone(id, i);
-        await expect(tx).to.changeEtherBalances([freelancer, escrow], [AMOUNTS[i], -AMOUNTS[i]]);
-        await expect(tx).to.emit(escrow, "MilestoneReleased").withArgs(id, i, freelancer.address, AMOUNTS[i], 0);
-        if (i === 2) await expect(tx).to.emit(escrow, "EscrowCompleted").withArgs(id);
-        await expectInvariant(f);
-      }
-      expect((await escrow.getEscrow(id)).status).to.equal(ES.Completed);
-      expect((await escrow.getEscrow(id)).paidToFreelancer).to.equal(TOTAL);
-      const fs = await escrow.getProfileStats(freelancer.address);
-      expect(fs.completedContracts).to.equal(1n);
-      expect(fs.milestonesPaid).to.equal(3n);
-      expect(fs.totalEarned).to.equal(TOTAL);
-      expect((await escrow.getProfileStats(client.address)).completedContracts).to.equal(1n);
-    });
+      const t1 = await fx.escrow.getEscrowTerms(id1);
+      expect(t1.arbitratorFeeBps).to.equal(200);
+      expect(t1.platformFeeBps).to.equal(50);
+      expect(t1.treasury).to.equal(fx.treasury.address);
 
-    it("claimAfterReviewTimeout pays only after the review window", async () => {
-      const f = await loadFixture(submittedFixture);
-      await expect(f.escrow.connect(f.freelancer).claimAfterReviewTimeout(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "ReviewWindowActive");
-      await time.increase(REVIEW + 1);
-      await expect(f.escrow.connect(f.client).claimAfterReviewTimeout(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "NotFreelancer");
-      const tx = f.escrow.connect(f.freelancer).claimAfterReviewTimeout(f.id, 0);
-      await expect(tx).to.changeEtherBalance(f.freelancer, AMOUNTS[0]);
-      await expect(tx).to.emit(f.escrow, "MilestoneReleased").withArgs(f.id, 0, f.freelancer.address, AMOUNTS[0], 1);
-      expect((await f.escrow.getMilestone(f.id, 0)).status).to.equal(MS.Approved);
-      await expectInvariant(f);
-    });
-
-    it("client can cancel in Created or Accepted, not after funding", async () => {
-      const f = await loadFixture(createdFixture);
-      await expect(f.escrow.connect(f.freelancer).cancelContract(f.id)).to.be.revertedWithCustomError(f.escrow, "NotClient");
-      await expect(f.escrow.connect(f.client).cancelContract(f.id)).to.emit(f.escrow, "EscrowCancelled").withArgs(f.id);
-      expect((await f.escrow.getEscrow(f.id)).status).to.equal(ES.Cancelled);
-      await expect(f.escrow.connect(f.freelancer).acceptContract(f.id)).to.be.revertedWithCustomError(f.escrow, "InvalidEscrowStatus");
-
-      const id2 = await create(f);
-      await f.escrow.connect(f.freelancer).acceptContract(id2);
-      await f.escrow.connect(f.client).cancelContract(id2);
-      expect((await f.escrow.getEscrow(id2)).status).to.equal(ES.Cancelled);
-
-      const g = await loadFixture(fundedFixture);
-      await expect(g.escrow.connect(g.client).cancelContract(g.id)).to.be.revertedWithCustomError(g.escrow, "InvalidEscrowStatus");
+      const { id: id2 } = await createAndFund(fx);
+      const t2 = await fx.escrow.getEscrowTerms(id2);
+      expect(t2.arbitratorFeeBps).to.equal(300);
+      expect(t2.platformFeeBps).to.equal(100);
+      expect(t2.treasury).to.equal(fx.newTreasury.address);
     });
   });
 
-  describe("Creation and funding guards", () => {
-    it("rejects zero / duplicate arbitrators and conflicts of interest", async () => {
-      const { escrow, client, freelancer, a1, a2 } = await loadFixture(deployFixture);
-      const d = await futureDeadlines();
-      const mk = (fl: string, arb: string[]) => escrow.connect(client).createContract(fl, arb, h("s"), "c", AMOUNTS, d);
-      await expect(mk(freelancer.address, [a1.address, a2.address, ethers.ZeroAddress])).to.be.revertedWithCustomError(escrow, "ZeroAddress");
-      await expect(mk(ethers.ZeroAddress, [a1.address, a2.address, freelancer.address])).to.be.revertedWithCustomError(escrow, "ZeroAddress");
-      await expect(mk(freelancer.address, [a1.address, a2.address, a1.address])).to.be.revertedWithCustomError(escrow, "InvalidArbitrators");
-      await expect(mk(freelancer.address, [a1.address, a1.address, a2.address])).to.be.revertedWithCustomError(escrow, "InvalidArbitrators");
-      await expect(mk(freelancer.address, [a1.address, a2.address, client.address])).to.be.revertedWithCustomError(escrow, "InvalidArbitrators");
-      await expect(mk(freelancer.address, [freelancer.address, a1.address, a2.address])).to.be.revertedWithCustomError(escrow, "InvalidArbitrators");
-      await expect(mk(client.address, [a1.address, a2.address, freelancer.address])).to.be.revertedWithCustomError(escrow, "InvalidParties");
-    });
-
-    it("rejects zero amounts, bad deadlines and zero spec root", async () => {
-      const { escrow, client, freelancer, a1, a2, a3 } = await loadFixture(deployFixture);
-      const arb = [a1.address, a2.address, a3.address];
-      const [d0, d1, d2] = await futureDeadlines();
+  describe("Case Matrix (Rows 1–15)", () => {
+    it("Case 1: Freelancer never accepts — client cancels or anyone expires after acceptWindow", async () => {
+      const fx = await deployFixture();
       const now = await time.latest();
-      const c = escrow.connect(client);
-      await expect(c.createContract(freelancer.address, arb, h("s"), "c", [1n, 0n, 1n], [d0, d1, d2])).to.be.revertedWithCustomError(escrow, "InvalidAmount");
-      await expect(c.createContract(freelancer.address, arb, h("s"), "c", AMOUNTS, [d0, d0, d2])).to.be.revertedWithCustomError(escrow, "InvalidDeadlines");
-      await expect(c.createContract(freelancer.address, arb, h("s"), "c", AMOUNTS, [d1, d0, d2])).to.be.revertedWithCustomError(escrow, "InvalidDeadlines");
-      await expect(c.createContract(freelancer.address, arb, h("s"), "c", AMOUNTS, [now - 1, d1, d2])).to.be.revertedWithCustomError(escrow, "InvalidDeadlines");
-      await expect(c.createContract(freelancer.address, arb, ethers.ZeroHash, "c", AMOUNTS, [d0, d1, d2])).to.be.revertedWithCustomError(escrow, "ZeroRoot");
+      const amts: [bigint, bigint, bigint] = [1000n, 1000n, 1000n];
+      const dls: [number, number, number] = [now + 10 * DAY, now + 20 * DAY, now + 30 * DAY];
+
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "c1", amts, dls);
+      await expect(fx.escrow.connect(fx.freelancer).cancelContract(1)).to.be.revertedWithCustomError(fx.escrow, "NotClient");
+      await fx.escrow.connect(fx.client).cancelContract(1);
+      expect((await fx.escrow.getEscrow(1)).status).to.equal(ES.Cancelled);
+
+      // Expire path by outsider
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "c2", amts, dls);
+      await expect(fx.escrow.connect(fx.outsider).expireContract(2)).to.be.revertedWithCustomError(fx.escrow, "WindowNotExpired");
+      await time.increase(7 * DAY + 1);
+      await expect(fx.escrow.connect(fx.outsider).expireContract(2)).to.emit(fx.escrow, "EscrowExpired");
+      expect((await fx.escrow.getEscrow(2)).status).to.equal(ES.Cancelled);
+      await expect(fx.escrow.connect(fx.outsider).expireContract(2)).to.be.revertedWithCustomError(fx.escrow, "InvalidEscrowStatus");
     });
 
-    it("only the freelancer accepts; deposit needs Accepted and the exact amount", async () => {
-      const f = await loadFixture(createdFixture);
-      await expect(f.escrow.connect(f.client).depositFunds(f.id, { value: TOTAL })).to.be.revertedWithCustomError(f.escrow, "InvalidEscrowStatus");
-      await expect(f.escrow.connect(f.outsider).acceptContract(f.id)).to.be.revertedWithCustomError(f.escrow, "NotFreelancer");
-      await f.escrow.connect(f.freelancer).acceptContract(f.id);
-      await expect(f.escrow.connect(f.client).depositFunds(f.id, { value: TOTAL - 1n }))
-        .to.be.revertedWithCustomError(f.escrow, "WrongDepositAmount")
-        .withArgs(TOTAL, TOTAL - 1n);
-      await expect(f.escrow.connect(f.client).depositFunds(f.id, { value: TOTAL + 1n })).to.be.revertedWithCustomError(f.escrow, "WrongDepositAmount");
-      await expect(f.escrow.connect(f.outsider).depositFunds(f.id, { value: TOTAL })).to.be.revertedWithCustomError(f.escrow, "NotClient");
-      await expect(f.escrow.connect(f.client).acceptContract(99)).to.be.revertedWithCustomError(f.escrow, "EscrowNotFound");
+    it("Case 2: Client never funds after accept — either party cancels or anyone expires after fundingWindow", async () => {
+      const fx = await deployFixture();
+      const now = await time.latest();
+      const amts: [bigint, bigint, bigint] = [1000n, 1000n, 1000n];
+      const dls: [number, number, number] = [now + 10 * DAY, now + 20 * DAY, now + 30 * DAY];
+
+      // Freelancer cancels while Accepted
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "c1", amts, dls);
+      await fx.escrow.connect(fx.freelancer).acceptContract(1);
+      await fx.escrow.connect(fx.freelancer).cancelContract(1);
+      expect((await fx.escrow.getEscrow(1)).status).to.equal(ES.Cancelled);
+
+      // Outsider expires after fundingWindow
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "c2", amts, dls);
+      await fx.escrow.connect(fx.freelancer).acceptContract(2);
+      await expect(fx.escrow.connect(fx.outsider).expireContract(2)).to.be.revertedWithCustomError(fx.escrow, "WindowNotExpired");
+      await time.increase(7 * DAY + 1);
+      await fx.escrow.connect(fx.outsider).expireContract(2);
+      expect((await fx.escrow.getEscrow(2)).status).to.equal(ES.Cancelled);
     });
 
-    it("only the client approves", async () => {
-      const f = await loadFixture(submittedFixture);
-      for (const s of [f.freelancer, f.a1, f.outsider, f.agent]) {
-        await expect(f.escrow.connect(s).approveMilestone(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "NotClient");
-      }
-    });
+    it("Case 3: Mutual cancel after funding — no unilateral escape, refunds unreleased with 0 fees", async () => {
+      const fx = await deployFixture();
+      const { id, amounts } = await createAndFund(fx);
 
-    it("enforces in-order submission and freelancer-only submission", async () => {
-      const f = await loadFixture(fundedFixture);
-      await expect(f.escrow.connect(f.freelancer).submitMilestone(f.id, 1, "c", h("x"))).to.be.revertedWithCustomError(f.escrow, "PreviousMilestoneNotFinal");
-      await expect(f.escrow.connect(f.client).submitMilestone(f.id, 0, "c", h("x"))).to.be.revertedWithCustomError(f.escrow, "NotFreelancer");
-      await expect(f.escrow.connect(f.freelancer).submitMilestone(f.id, 3, "c", h("x"))).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneIndex");
-      await f.escrow.connect(f.freelancer).submitMilestone(f.id, 0, "c", h("x"));
-      await expect(f.escrow.connect(f.freelancer).submitMilestone(f.id, 1, "c", h("y"))).to.be.revertedWithCustomError(f.escrow, "PreviousMilestoneNotFinal");
-      await expect(f.escrow.connect(f.freelancer).submitMilestone(f.id, 0, "c", h("z"))).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-    });
-  });
+      // Pay M0 first, then mutual cancel remaining M1 + M2
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0", DELIV_ROOT("m0"));
+      await expect(fx.escrow.connect(fx.client).requestMutualCancel(id)).to.be.revertedWithCustomError(fx.escrow, "MilestoneInProgress");
+      await fx.escrow.connect(fx.client).approveMilestone(id, 0);
 
-  describe("Anchoring and tamper detection", () => {
-    it("recordId matches a value precomputed with ethers", async () => {
-      const { escrow } = await loadFixture(deployFixture);
-      const coder = ethers.AbiCoder.defaultAbiCoder();
-      for (const [id, kind, idx] of [[1, RK.Spec, 0], [7, RK.Delivery, 2], [42, RK.AIActionLog, 255]]) {
-        const expected = ethers.keccak256(coder.encode(["uint256", "uint8", "uint8"], [id, kind, idx]));
-        expect(await escrow.recordId(id, kind, idx)).to.equal(expected);
-      }
-      // Fixed literal so other languages can check against it.
-      expect(await escrow.recordId(1, RK.Spec, 0)).to.equal(
-        ethers.keccak256("0x" + "0".repeat(63) + "1" + "0".repeat(128))
+      await fx.escrow.connect(fx.client).requestMutualCancel(id);
+      await expect(fx.escrow.connect(fx.client).confirmMutualCancel(id)).to.be.revertedWithCustomError(fx.escrow, "CannotConfirmOwnProposal");
+
+      const expectedRefund = amounts[1] + amounts[2];
+      await expect(() => fx.escrow.connect(fx.freelancer).confirmMutualCancel(id)).to.changeEtherBalances(
+        [fx.client, fx.treasury],
+        [expectedRefund, 0n]
       );
+      expect((await fx.escrow.getEscrow(id)).status).to.equal(ES.Cancelled);
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address]);
     });
 
-    it("verifyRoot: true for the anchored root, false after flipping one bit", async () => {
-      const f = await loadFixture(submittedFixture);
-      const specId = await f.escrow.recordId(f.id, RK.Spec, 0);
-      expect(await f.escrow.verifyRoot(specId, h("spec"))).to.equal(true);
-      expect(await f.escrow.verifyRoot(specId, flipBit(h("spec")))).to.equal(false);
-      const [root, by] = await f.escrow.getAnchor(specId);
-      expect(root).to.equal(h("spec"));
-      expect(by).to.equal(f.client.address);
+    it("Case 4: Freelancer resigns — refunds unreleased with 0 fees and increments contractsAbandoned", async () => {
+      const fx = await deployFixture();
+      const { id, total } = await createAndFund(fx);
 
-      const delId = await f.escrow.recordId(f.id, RK.Delivery, 0);
-      expect(await f.escrow.verifyRoot(delId, h("delivery-0"))).to.equal(true);
-      expect(await f.escrow.verifyRoot(delId, flipBit(h("delivery-0")))).to.equal(false);
-      // Unknown id is never verified, even for the zero root.
-      const unknown = await f.escrow.recordId(f.id, RK.Delivery, 1);
-      expect(await f.escrow.verifyRoot(unknown, ethers.ZeroHash)).to.equal(false);
+      await expect(fx.escrow.connect(fx.client).resign(id)).to.be.revertedWithCustomError(fx.escrow, "NotFreelancer");
+      await expect(() => fx.escrow.connect(fx.freelancer).resign(id)).to.changeEtherBalances(
+        [fx.client, fx.treasury],
+        [total, 0n]
+      );
+      expect((await fx.escrow.getEscrow(id)).status).to.equal(ES.Cancelled);
+      expect((await fx.escrow.getProfileStats(fx.freelancer.address)).contractsAbandoned).to.equal(1);
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address]);
     });
 
-    it("agent anchors AI action logs write-once; re-anchoring reverts AlreadyAnchored", async () => {
-      const f = await loadFixture(createdFixture);
-      const id = await f.escrow.recordId(f.id, RK.AIActionLog, 0);
-      await expect(f.escrow.connect(f.agent).anchorRoot(f.id, 0, h("log-0")))
-        .to.emit(f.escrow, "RootAnchored")
-        .withArgs(id, h("log-0"), f.agent.address, (await time.latest()) + 1);
-      expect(await f.escrow.verifyRoot(id, h("log-0"))).to.equal(true);
-      await expect(f.escrow.connect(f.agent).anchorRoot(f.id, 0, h("log-0b")))
-        .to.be.revertedWithCustomError(f.escrow, "AlreadyAnchored")
-        .withArgs(id);
-      await expect(f.escrow.connect(f.agent).anchorRoot(f.id, 1, ethers.ZeroHash)).to.be.revertedWithCustomError(f.escrow, "ZeroRoot");
-      await expect(f.escrow.connect(f.agent).anchorRoot(999, 0, h("x"))).to.be.revertedWithCustomError(f.escrow, "EscrowNotFound");
+    it("Case 5: Missed deadline (Pending & RevisionRequested) + extendDeadline", async () => {
+      const fx = await deployFixture();
+      const { id, deadlines, total } = await createAndFund(fx);
+
+      // Client extends M0 deadline
+      await expect(fx.escrow.connect(fx.outsider).extendDeadline(id, 0, deadlines[0] + 5 * DAY)).to.be.revertedWithCustomError(fx.escrow, "NotClient");
+      await expect(fx.escrow.connect(fx.client).extendDeadline(id, 0, deadlines[0])).to.be.revertedWithCustomError(fx.escrow, "InvalidDeadlines");
+      const extended = deadlines[0] + 5 * DAY;
+      await expect(fx.escrow.connect(fx.client).extendDeadline(id, 0, extended)).to.emit(fx.escrow, "DeadlineExtended").withArgs(id, 0, extended);
+
+      // Before extended + grace -> reverts
+      await time.increaseTo(extended + 3 * DAY - 5);
+      await expect(fx.escrow.connect(fx.client).claimMissedDeadline(id)).to.be.revertedWithCustomError(fx.escrow, "DeadlineNotPassed");
+
+      // After extended + grace -> refunds all with 0 fees, increments missedDeadlines
+      await time.increase(10);
+      await expect(() => fx.escrow.connect(fx.client).claimMissedDeadline(id)).to.changeEtherBalances(
+        [fx.client, fx.treasury],
+        [total, 0n]
+      );
+      expect((await fx.escrow.getProfileStats(fx.freelancer.address)).missedDeadlines).to.equal(1);
+
+      // RevisionRequested missed deadline path
+      const { id: id2, total: total2 } = await createAndFund(fx);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id2, 0, "m0", DELIV_ROOT("r0"));
+      await fx.escrow.connect(fx.client).requestRevision(id2, 0, "rev1", REV_ROOT("1"));
+      await expect(fx.escrow.connect(fx.client).claimMissedDeadline(id2)).to.be.revertedWithCustomError(fx.escrow, "DeadlineNotPassed");
+      await time.increase(5 * DAY + 1);
+      await expect(() => fx.escrow.connect(fx.client).claimMissedDeadline(id2)).to.changeEtherBalance(fx.client, total2);
+      expect((await fx.escrow.getProfileStats(fx.freelancer.address)).missedDeadlines).to.equal(2);
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address]);
     });
 
-    it("non-agent cannot anchorRoot or attachAIBrief", async () => {
-      const f = await loadFixture(disputedFixture);
-      for (const s of [f.owner, f.client, f.freelancer, f.a1]) {
-        await expect(f.escrow.connect(s).anchorRoot(f.id, 0, h("x"))).to.be.revertedWithCustomError(f.escrow, "NotAIAgent");
-        await expect(f.escrow.connect(s).attachAIBrief(f.id, 0, h("b"), "c", REC.Approve)).to.be.revertedWithCustomError(f.escrow, "NotAIAgent");
-      }
-    });
-  });
+    it("Case 6: Permissionless releaseAfterReviewTimeout pays freelancer minus 0.5% platform fee", async () => {
+      const fx = await deployFixture();
+      const { id, amounts } = await createAndFund(fx);
 
-  describe("Disputes and arbitration", () => {
-    it("dispute freezes funds", async () => {
-      const f = await loadFixture(disputedFixture);
-      expect((await f.escrow.getMilestone(f.id, 0)).status).to.equal(MS.Disputed);
-      await expect(f.escrow.connect(f.client).approveMilestone(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus").withArgs(MS.Disputed);
-      await time.increase(REVIEW + 1);
-      await expect(f.escrow.connect(f.freelancer).claimAfterReviewTimeout(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-      await time.increase(40 * DAY);
-      await expect(f.escrow.connect(f.client).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "MilestoneInProgress");
-      await expectInvariant(f);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0", DELIV_ROOT("t0"));
+      await expect(fx.escrow.connect(fx.outsider).releaseAfterReviewTimeout(id, 0)).to.be.revertedWithCustomError(fx.escrow, "ReviewWindowActive");
+
+      await time.increase(7 * DAY + 1);
+      const fee = (amounts[0] * 50n) / 10000n; // 0.002 AVAX on 0.4 AVAX
+      const net = amounts[0] - fee; // 0.398 AVAX
+      await expect(() => fx.escrow.connect(fx.outsider).releaseAfterReviewTimeout(id, 0)).to.changeEtherBalances(
+        [fx.freelancer, fx.treasury],
+        [net, fee]
+      );
+      // Cannot run twice
+      await expect(fx.escrow.connect(fx.outsider).releaseAfterReviewTimeout(id, 0)).to.be.revertedWithCustomError(fx.escrow, "InvalidMilestoneStatus");
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address]);
     });
 
-    it("openDispute guards: party only, inside review window, records opener evidence", async () => {
-      const f = await loadFixture(submittedFixture);
-      await expect(f.escrow.connect(f.outsider).openDispute(f.id, 0, "c", h("e"))).to.be.revertedWithCustomError(f.escrow, "NotParty");
-      await expect(f.escrow.connect(f.client).openDispute(f.id, 1, "c", h("e"))).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-      const tx = f.escrow.connect(f.freelancer).openDispute(f.id, 0, "bafyF", h("e"));
-      await expect(tx).to.emit(f.escrow, "DisputeOpened");
-      await expect(tx).to.emit(f.escrow, "EvidenceSubmitted").withArgs(f.id, 0, f.freelancer.address, "bafyF", h("e"));
-      const d = await f.escrow.getDispute(f.id, 0);
-      expect(d.opener).to.equal(f.freelancer.address);
-      expect(d.round).to.equal(1n);
-      expect(d.evidenceFreelancerSubmitted).to.equal(true);
-      expect(d.votingOpensAt).to.equal(d.evidenceDeadline);
-      expect(d.votingDeadline).to.equal(d.evidenceDeadline + BigInt(VOTING));
-      expect(await f.escrow.verifyRoot(await f.escrow.recordId(f.id, RK.EvidenceFreelancer, 0), h("e"))).to.equal(true);
-      expect((await f.escrow.getProfileStats(f.freelancer.address)).disputesOpened).to.equal(1n);
+    it("Case 7 & 8: Revision cycle (up to maxRevisions=2) + new write-once anchors + freelancer dispute from RevisionRequested", async () => {
+      const fx = await deployFixture();
+      const { id } = await createAndFund(fx);
 
-      const g = await loadFixture(submittedFixture);
-      await time.increase(REVIEW + 1);
-      await expect(g.escrow.connect(g.client).openDispute(g.id, 0, "c", h("e"))).to.be.revertedWithCustomError(g.escrow, "ReviewWindowExpired");
+      // Delivery rev 0 -> record index 0*3+0 = 0
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0-v0", DELIV_ROOT("v0"));
+      expect(await fx.escrow.verifyRoot(await fx.escrow.recordId(id, 1, 0), DELIV_ROOT("v0"))).to.equal(true);
+
+      // Revision 1 -> anchors RevisionRequest index 1, resubmission anchors Delivery index 1
+      await fx.escrow.connect(fx.client).requestRevision(id, 0, "rev1", REV_ROOT("r1"));
+      expect((await fx.escrow.getMilestone(id, 0)).status).to.equal(MS.RevisionRequested);
+      expect((await fx.escrow.getProfileStats(fx.client.address)).revisionsRequested).to.equal(1);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0-v1", DELIV_ROOT("v1"));
+      expect(await fx.escrow.verifyRoot(await fx.escrow.recordId(id, 1, 1), DELIV_ROOT("v1"))).to.equal(true);
+
+      // Revision 2 -> anchors RevisionRequest index 2, resubmission anchors Delivery index 2
+      await fx.escrow.connect(fx.client).requestRevision(id, 0, "rev2", REV_ROOT("r2"));
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0-v2", DELIV_ROOT("v2"));
+      expect(await fx.escrow.verifyRoot(await fx.escrow.recordId(id, 1, 2), DELIV_ROOT("v2"))).to.equal(true);
+
+      // Revision 3 -> exhausted!
+      await expect(fx.escrow.connect(fx.client).requestRevision(id, 0, "rev3", REV_ROOT("r3"))).to.be.revertedWithCustomError(fx.escrow, "RevisionsExhausted");
+      await fx.escrow.connect(fx.client).approveMilestone(id, 0);
+
+      // Case 8: Freelancer disputes an unreasonable revision request on M1
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 1, "m1-v0", DELIV_ROOT("m1v0"));
+      await fx.escrow.connect(fx.client).requestRevision(id, 1, "m1-rev1", REV_ROOT("m1r1"));
+      await expect(fx.escrow.connect(fx.client).openDispute(id, 1, "cl", EV_ROOT("c"))).to.be.revertedWithCustomError(fx.escrow, "NotFreelancer");
+      await fx.escrow.connect(fx.freelancer).openDispute(id, 1, "fl-unreasonable", EV_ROOT("fl-unr"));
+      expect((await fx.escrow.getMilestone(id, 1)).status).to.equal(MS.Disputed);
     });
 
-    it("evidence deadline: voting closed until deadline when only one party submitted", async () => {
-      const f = await loadFixture(disputedFixture);
-      await expect(f.escrow.connect(f.a1).castVote(f.id, 0, O.Release)).to.be.revertedWithCustomError(f.escrow, "VotingNotOpen");
-      await expect(f.escrow.connect(f.client).submitEvidence(f.id, 0, "c", h("again"))).to.be.revertedWithCustomError(f.escrow, "EvidenceAlreadySubmitted");
-      await expect(f.escrow.connect(f.outsider).submitEvidence(f.id, 0, "c", h("x"))).to.be.revertedWithCustomError(f.escrow, "NotParty");
-      await time.increase(EVIDENCE + 1);
-      await expect(f.escrow.connect(f.freelancer).submitEvidence(f.id, 0, "c", h("late"))).to.be.revertedWithCustomError(f.escrow, "EvidenceWindowClosed");
-      await expect(f.escrow.connect(f.a1).castVote(f.id, 0, O.Release)).to.emit(f.escrow, "VoteCast").withArgs(f.id, 0, f.a1.address, 1, O.Release);
+    it("Case 10: Settlement during dispute — exact share match, 0 arbitrator fee, 0.5% platform fee on freelancer share", async () => {
+      const fx = await deployFixture();
+      const { id, amounts } = await createAndFund(fx); // M0 = 0.4 AVAX
+
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0", DELIV_ROOT("s0"));
+      await fx.escrow.connect(fx.client).openDispute(id, 0, "evc", EV_ROOT("sc"));
+
+      // Client proposes 60%, freelancer counters with 50% (replaces previous)
+      await fx.escrow.connect(fx.client).proposeSettlement(id, 0, 6000);
+      await fx.escrow.connect(fx.freelancer).proposeSettlement(id, 0, 5000);
+      await expect(fx.escrow.connect(fx.freelancer).acceptSettlement(id, 0, 5000)).to.be.revertedWithCustomError(fx.escrow, "CannotConfirmOwnProposal");
+      await expect(fx.escrow.connect(fx.client).acceptSettlement(id, 0, 6000)).to.be.revertedWithCustomError(fx.escrow, "SettlementShareMismatch");
+
+      // 0.4 AVAX @ 50% -> grossFl = 0.2, toClient = 0.2, platFee = 0.001, netFl = 0.199, arbFee = 0
+      const grossFl = (amounts[0] * 5000n) / 10000n;
+      const toClient = amounts[0] - grossFl;
+      const platFee = (grossFl * 50n) / 10000n;
+      const netFl = grossFl - platFee;
+
+      await expect(() => fx.escrow.connect(fx.client).acceptSettlement(id, 0, 5000)).to.changeEtherBalances(
+        [fx.freelancer, fx.client, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [netFl, toClient, platFee, 0n, 0n, 0n]
+      );
+      expect(netFl + toClient + platFee).to.equal(amounts[0]);
+      expect((await fx.escrow.getProfileStats(fx.client.address)).settlements).to.equal(1);
+      expect((await fx.escrow.getProfileStats(fx.freelancer.address)).settlements).to.equal(1);
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address]);
     });
 
-    it("voting opens early once both parties submitted evidence", async () => {
-      const f = await loadFixture(disputedFixture);
-      await f.escrow.connect(f.freelancer).submitEvidence(f.id, 0, "bafyEvF", h("ef"));
-      const now = BigInt(await time.latest());
-      const d = await f.escrow.getDispute(f.id, 0);
-      expect(d.votingOpensAt).to.equal(now);
-      expect(d.votingDeadline).to.equal(now + BigInt(VOTING));
-      expect(d.votingOpensAt).to.be.lessThan(d.evidenceDeadline);
-      await expect(f.escrow.connect(f.freelancer).submitEvidence(f.id, 0, "c", h("x"))).to.be.revertedWithCustomError(f.escrow, "EvidenceAlreadySubmitted");
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Refund);
+    it("Cases 9, 11, 12, 13: One-sided evidence timeout, ruled Release with fees, 3-way tie re-vote, and 0-voter vs 1-voter fallback", async () => {
+      const fx = await deployFixture();
+      const { id, amounts } = await createAndFund(fx); // 0.4, 0.4, 0.2 AVAX
+
+      // M0: Client opens dispute, freelancer never submits evidence -> voting opens after 2d -> 2-of-3 Release (2 voters share 2% arb fee)
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0", DELIV_ROOT("d0"));
+      await fx.escrow.connect(fx.client).openDispute(id, 0, "evc", EV_ROOT("d0c"));
+      await fx.escrow.connect(fx.agent).attachAIBrief(id, 0, BRIEF_ROOT, "brief0", 3); // AI says Refund, arbitrators will Release
+      await fx.escrow.connect(fx.agent).anchorRoot(id, 0, LOG_ROOT);
+
+      await expect(fx.escrow.connect(fx.a1).castVote(id, 0, 1)).to.be.revertedWithCustomError(fx.escrow, "VotingNotOpen");
+      await time.increase(2 * DAY + 1);
+
+      const m0 = amounts[0]; // 0.4 AVAX
+      const arbTotal2 = (m0 * 200n) / 10000n; // 0.008 AVAX
+      const perVoter2 = arbTotal2 / 2n; // 0.004 AVAX each to a1, a2; a3 gets 0
+      const flAfterArb = m0 - perVoter2 * 2n; // 0.392 AVAX
+      const platFee = (flAfterArb * 50n) / 10000n; // 0.00196 AVAX
+      const netFl = flAfterArb - platFee; // 0.39004 AVAX
+
+      await fx.escrow.connect(fx.a1).castVote(id, 0, 1);
+      await expect(() => fx.escrow.connect(fx.a2).castVote(id, 0, 1)).to.changeEtherBalances(
+        [fx.freelancer, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [netFl, platFee, perVoter2, perVoter2, 0n]
+      );
+      expect(netFl + platFee + perVoter2 * 2n).to.equal(m0);
+
+      // M1: 3-way tie in R1 -> ReVoteRequired -> 3-way tie in R2 -> automatic Split with 3 voters sharing 2% arb fee!
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 1, "m1", DELIV_ROOT("d1"));
+      await fx.escrow.connect(fx.client).openDispute(id, 1, "evc1", EV_ROOT("d1c"));
+      await fx.escrow.connect(fx.freelancer).submitEvidence(id, 1, "evf1", EV_ROOT("d1f"));
+
+      await fx.escrow.connect(fx.a1).castVote(id, 1, 1);
+      await fx.escrow.connect(fx.a2).castVote(id, 1, 2);
+      await expect(fx.escrow.connect(fx.a3).castVote(id, 1, 3)).to.emit(fx.escrow, "ReVoteRequired");
+
+      // Round 2: 3 different votes again -> automatic Split, 3 voters paid equally
+      const m1 = amounts[1]; // 0.4 AVAX
+      const rawArb = (m1 * 200n) / 10000n;
+      const per3 = rawArb / 3n;
+      const arbPaid3 = per3 * 3n;
+      const flArb = arbPaid3 / 2n;
+      const clArb = arbPaid3 - flArb;
+      const flAfter = m1 / 2n - flArb;
+      const pf1 = (flAfter * 50n) / 10000n;
+      const nf1 = flAfter - pf1;
+      const nc1 = m1 - m1 / 2n - clArb;
+
+      await fx.escrow.connect(fx.a1).castVote(id, 1, 1);
+      await fx.escrow.connect(fx.a2).castVote(id, 1, 2);
+      await expect(() => fx.escrow.connect(fx.a3).castVote(id, 1, 3)).to.changeEtherBalances(
+        [fx.freelancer, fx.client, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [nf1, nc1, pf1, per3, per3, per3]
+      );
+      expect(nf1 + nc1 + pf1 + per3 * 3n).to.equal(m1);
+
+      // M2: 0 voters -> voting deadline expires -> anyone executes fallback -> 0 arbitrator fee!
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 2, "m2", DELIV_ROOT("d2"));
+      await fx.escrow.connect(fx.client).openDispute(id, 2, "evc2", EV_ROOT("d2c"));
+      await fx.escrow.connect(fx.freelancer).submitEvidence(id, 2, "evf2", EV_ROOT("d2f"));
+      await expect(fx.escrow.connect(fx.outsider).executeFallback(id, 2)).to.be.revertedWithCustomError(fx.escrow, "VotingStillOpen");
+      await time.increase(3 * DAY + 1);
+
+      const m2 = amounts[2]; // 0.2 AVAX
+      const grossFl2 = m2 / 2n;
+      const pf2 = (grossFl2 * 50n) / 10000n;
+      const nf2 = grossFl2 - pf2;
+      const nc2 = m2 - grossFl2;
+      await expect(() => fx.escrow.connect(fx.outsider).executeFallback(id, 2)).to.changeEtherBalances(
+        [fx.freelancer, fx.client, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [nf2, nc2, pf2, 0n, 0n, 0n]
+      );
+      expect((await fx.escrow.getEscrow(id)).status).to.equal(ES.Completed);
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address, fx.a1.address, fx.a2.address, fx.a3.address]);
     });
 
-    it("2-of-3 Release executes on the second matching vote; third arbitrator is locked out", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      const tx = f.escrow.connect(f.a3).castVote(f.id, 0, O.Release);
-      await expect(tx).to.changeEtherBalances([f.freelancer, f.client], [AMOUNTS[0], 0n]);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(f.id, 0, O.Release, AMOUNTS[0], 0n, false);
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 0, O.Refund)).to.be.revertedWithCustomError(f.escrow, "DisputeAlreadyResolved");
-      const d = await f.escrow.getDispute(f.id, 0);
-      expect(d.outcomeExecuted).to.equal(true);
-      expect(d.finalOutcome).to.equal(BigInt(O.Release));
-      expect((await f.escrow.getMilestone(f.id, 0)).status).to.equal(MS.Resolved);
-      expect((await f.escrow.getProfileStats(f.freelancer.address)).disputesWon).to.equal(1n);
-      expect((await f.escrow.getProfileStats(f.client.address)).disputesLost).to.equal(1n);
-      // Next milestone continues normally after resolution.
-      await f.escrow.connect(f.freelancer).submitMilestone(f.id, 1, "c", h("d1"));
-      await expectInvariant(f);
+    it("Case 14: Reverting receiver credits pendingWithdrawals and withdraw() works", async () => {
+      const fx = await deployFixture();
+      const escrowAddr = await fx.escrow.getAddress();
+      const Rev = await ethers.getContractFactory("RevertingReceiver");
+      const rev = await Rev.deploy(escrowAddr);
+      const revAddr = await rev.getAddress();
+      const now = await time.latest();
+      const amt = ethers.parseEther("0.1");
+
+      await fx.escrow
+        .connect(fx.client)
+        .createContract(
+          revAddr,
+          [fx.a1.address, fx.a2.address, fx.a3.address],
+          SPEC_ROOT,
+          "spec",
+          [amt, amt, amt],
+          [now + 10 * DAY, now + 20 * DAY, now + 30 * DAY]
+        );
+      await rev.exec(fx.escrow.interface.encodeFunctionData("acceptContract", [1]));
+      await fx.escrow.connect(fx.client).depositFunds(1, { value: amt * 3n });
+      await rev.exec(
+        fx.escrow.interface.encodeFunctionData("submitMilestone", [1, 0, "d0", DELIV_ROOT("rev")])
+      );
+
+      await expect(fx.escrow.connect(fx.client).approveMilestone(1, 0)).to.emit(fx.escrow, "PaymentDeferred");
+      const expectedNet = amt - (amt * 50n) / 10000n;
+      expect(await fx.escrow.pendingWithdrawals(revAddr)).to.equal(expectedNet);
+      await assertBalanceInvariant(fx.escrow, [revAddr, fx.client.address, fx.treasury.address]);
+
+      await rev.setAccept(true);
+      await rev.exec(fx.escrow.interface.encodeFunctionData("withdraw", []));
+      expect(await fx.escrow.pendingWithdrawals(revAddr)).to.equal(0n);
+      expect(await ethers.provider.getBalance(revAddr)).to.equal(expectedNet);
     });
 
-    it("2-of-3 Refund pays the client exactly", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Refund);
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Release);
-      const tx = f.escrow.connect(f.a3).castVote(f.id, 0, O.Refund);
-      await expect(tx).to.changeEtherBalances([f.client, f.freelancer], [AMOUNTS[0], 0n]);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(f.id, 0, O.Refund, 0n, AMOUNTS[0], false);
-      expect((await f.escrow.getProfileStats(f.client.address)).disputesWon).to.equal(1n);
-      expect((await f.escrow.getProfileStats(f.freelancer.address)).disputesLost).to.equal(1n);
-      await expectInvariant(f);
-    });
-
-    it("2-of-3 Split pays exact halves with an odd-wei amount (no dust lost)", async () => {
-      const f = await loadFixture(deployFixture);
-      const odd = ethers.parseEther("0.2") + 1n;
-      const amounts = [odd, AMOUNTS[1], AMOUNTS[2]];
-      const id = await create(f, { amounts });
-      await f.escrow.connect(f.freelancer).acceptContract(id);
-      await f.escrow.connect(f.client).depositFunds(id, { value: odd + AMOUNTS[1] + AMOUNTS[2] });
-      await f.escrow.connect(f.freelancer).submitMilestone(id, 0, "c", h("d"));
-      await f.escrow.connect(f.freelancer).openDispute(id, 0, "c", h("ef"));
-      await f.escrow.connect(f.client).submitEvidence(id, 0, "c", h("ec"));
-      await f.escrow.connect(f.a1).castVote(id, 0, O.Split);
-      const tx = f.escrow.connect(f.a2).castVote(id, 0, O.Split);
-      const half = odd / 2n;
-      await expect(tx).to.changeEtherBalances([f.freelancer, f.client, f.escrow], [half, odd - half, -odd]);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(id, 0, O.Split, half, odd - half, false);
-      expect(half + (odd - half)).to.equal(odd);
-      const fs = await f.escrow.getProfileStats(f.freelancer.address);
-      expect(fs.disputesWon + fs.disputesLost).to.equal(0n);
-      await expectInvariant(f);
-    });
-
-    it("rejects double votes, non-arbitrators, parties and Outcome.None", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      await expect(f.escrow.connect(f.a1).castVote(f.id, 0, O.Release)).to.be.revertedWithCustomError(f.escrow, "AlreadyVoted");
-      await expect(f.escrow.connect(f.a1).castVote(f.id, 0, O.Refund)).to.be.revertedWithCustomError(f.escrow, "AlreadyVoted");
-      for (const s of [f.outsider, f.client, f.freelancer, f.agent]) {
-        await expect(f.escrow.connect(s).castVote(f.id, 0, O.Release)).to.be.revertedWithCustomError(f.escrow, "NotArbitrator");
-      }
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 0, O.None)).to.be.revertedWithCustomError(f.escrow, "InvalidOutcome");
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 1, O.Release)).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-    });
-
-    it("three different votes -> ReVoteRequired and votes cleared; second three-way split -> automatic Split", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Refund);
-      const t = f.escrow.connect(f.a3).castVote(f.id, 0, O.Split);
-      await expect(t).to.emit(f.escrow, "ReVoteRequired").withArgs(f.id, 0, (await time.latest()) + 1 + VOTING);
-      await expect(t).to.not.emit(f.escrow, "DisputeResolved");
-      const [votes, round] = await f.escrow.getVotes(f.id, 0);
-      expect(round).to.equal(2n);
-      expect(votes.map((v: bigint) => Number(v))).to.deep.equal([0, 0, 0]);
-      await expectInvariant(f);
-
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Refund);
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Split);
-      const half = AMOUNTS[0] / 2n;
-      const tx = f.escrow.connect(f.a3).castVote(f.id, 0, O.Release);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(f.id, 0, O.Split, half, AMOUNTS[0] - half, false);
-      await expect(tx).to.changeEtherBalances([f.freelancer, f.client], [half, AMOUNTS[0] - half]);
-      await expectInvariant(f);
-    });
-
-    it("round-2 majority executes normally", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Refund);
-      await f.escrow.connect(f.a3).castVote(f.id, 0, O.Split);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 0, O.Release)).to.changeEtherBalance(f.freelancer, AMOUNTS[0]);
-    });
-
-    it("executeFallback: reverts before deadline, pays 50/50 after, cannot run twice", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      await expect(f.escrow.connect(f.outsider).executeFallback(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "VotingStillOpen");
-      await time.increase(VOTING + 1);
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 0, O.Release)).to.be.revertedWithCustomError(f.escrow, "VotingNotOpen");
-      const half = AMOUNTS[0] / 2n;
-      const tx = f.escrow.connect(f.outsider).executeFallback(f.id, 0);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(f.id, 0, O.Split, half, AMOUNTS[0] - half, true);
-      await expect(tx).to.changeEtherBalances([f.freelancer, f.client], [half, AMOUNTS[0] - half]);
-      await expect(f.escrow.connect(f.outsider).executeFallback(f.id, 0)).to.be.revertedWithCustomError(f.escrow, "DisputeAlreadyResolved");
-      await expect(f.escrow.connect(f.outsider).executeFallback(f.id, 1)).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-      await expectInvariant(f);
-    });
-
-    it("AI recommendation is advisory only: brief says Refund, arbitrators Release, freelancer paid in full", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      await expect(f.escrow.connect(f.agent).attachAIBrief(f.id, 0, h("brief"), "bafyBrief", REC.None)).to.be.revertedWithCustomError(f.escrow, "InvalidRecommendation");
-      await expect(f.escrow.connect(f.agent).attachAIBrief(f.id, 0, h("brief"), "bafyBrief", REC.Refund))
-        .to.emit(f.escrow, "AIBriefAttached")
-        .withArgs(f.id, 0, h("brief"), "bafyBrief", REC.Refund);
-      await expect(f.escrow.connect(f.agent).attachAIBrief(f.id, 0, h("brief2"), "c", REC.Approve)).to.be.revertedWithCustomError(f.escrow, "BriefAlreadyAttached");
-      const d = await f.escrow.getDispute(f.id, 0);
-      expect(d.aiBriefAttached).to.equal(true);
-      expect(d.recommendation).to.equal(BigInt(REC.Refund));
-      expect(await f.escrow.verifyRoot(await f.escrow.recordId(f.id, RK.AIBrief, 0), h("brief"))).to.equal(true);
-
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Release);
-      const tx = f.escrow.connect(f.a2).castVote(f.id, 0, O.Release);
-      await expect(tx).to.changeEtherBalances([f.freelancer, f.client], [AMOUNTS[0], 0n]);
-      await expect(tx).to.emit(f.escrow, "DisputeResolved").withArgs(f.id, 0, O.Release, AMOUNTS[0], 0n, false);
-      await expect(f.escrow.connect(f.agent).attachAIBrief(f.id, 1, h("b"), "c", REC.Approve)).to.be.revertedWithCustomError(f.escrow, "InvalidMilestoneStatus");
-    });
-
-    it("escrow completes when the last milestone is resolved by dispute", async () => {
-      const f = await loadFixture(fundedFixture);
-      for (let i = 0; i < 2; i++) {
-        await f.escrow.connect(f.freelancer).submitMilestone(f.id, i, "c", h(`d${i}`));
-        await f.escrow.connect(f.client).approveMilestone(f.id, i);
-      }
-      await f.escrow.connect(f.freelancer).submitMilestone(f.id, 2, "c", h("d2"));
-      await f.escrow.connect(f.client).openDispute(f.id, 2, "c", h("e2"));
-      await f.escrow.connect(f.freelancer).submitEvidence(f.id, 2, "c", h("f2"));
-      await f.escrow.connect(f.a1).castVote(f.id, 2, O.Refund);
-      await expect(f.escrow.connect(f.a2).castVote(f.id, 2, O.Refund)).to.emit(f.escrow, "EscrowCompleted").withArgs(f.id);
-      expect((await f.escrow.getEscrow(f.id)).status).to.equal(ES.Completed);
-      await expectInvariant(f);
-    });
-  });
-
-  describe("Safety", () => {
-    it("re-entrant freelancer cannot double-claim on payout", async () => {
-      const f = await loadFixture(deployFixture);
-      const mal: any = await (await ethers.getContractFactory("MaliciousReceiver")).deploy(await f.escrow.getAddress());
+    it("Reentrancy guard & unauthorized callers revert for every restricted function", async () => {
+      const fx = await deployFixture();
+      const escrowAddr = await fx.escrow.getAddress();
+      const Mal = await ethers.getContractFactory("MaliciousReceiver");
+      const mal = await Mal.deploy(escrowAddr);
       const malAddr = await mal.getAddress();
-      const id = await create(f, { freelancer: malAddr });
-      const I = f.escrow.interface;
-      await mal.exec(I.encodeFunctionData("acceptContract", [id]));
-      await f.escrow.connect(f.client).depositFunds(id, { value: TOTAL });
-      await mal.exec(I.encodeFunctionData("submitMilestone", [id, 0, "c", h("d")]));
-      await mal.setReentryData(I.encodeFunctionData("claimAfterReviewTimeout", [id, 0]));
+      const now = await time.latest();
+      const amt = ethers.parseEther("0.1");
 
-      const tx = f.escrow.connect(f.client).approveMilestone(id, 0);
-      await expect(tx).to.changeEtherBalances([malAddr, f.escrow], [AMOUNTS[0], -AMOUNTS[0]]);
+      await fx.escrow
+        .connect(fx.client)
+        .createContract(
+          malAddr,
+          [fx.a1.address, fx.a2.address, fx.a3.address],
+          SPEC_ROOT,
+          "spec",
+          [amt, amt, amt],
+          [now + 10 * DAY, now + 20 * DAY, now + 30 * DAY]
+        );
+      await mal.exec(fx.escrow.interface.encodeFunctionData("acceptContract", [1]));
+      await fx.escrow.connect(fx.client).depositFunds(1, { value: amt * 3n });
+      await mal.exec(
+        fx.escrow.interface.encodeFunctionData("submitMilestone", [1, 0, "d0", DELIV_ROOT("mal")])
+      );
+      await time.increase(7 * DAY + 1);
+      await mal.setReentryData(
+        fx.escrow.interface.encodeFunctionData("releaseAfterReviewTimeout", [1, 0])
+      );
+      await fx.escrow.connect(fx.outsider).releaseAfterReviewTimeout(1, 0);
       expect(await mal.reentryAttempted()).to.equal(true);
       expect(await mal.reentrySucceeded()).to.equal(false);
-      expect(await f.escrow.pendingWithdrawals(malAddr)).to.equal(0n);
-      await expectInvariant(f, [malAddr]);
+
+      // Unauthorized callers across restricted functions
+      const { id } = await createAndFund(fx);
+      await expect(fx.escrow.connect(fx.outsider).resign(id)).to.be.revertedWithCustomError(fx.escrow, "NotFreelancer");
+      await expect(fx.escrow.connect(fx.outsider).requestMutualCancel(id)).to.be.revertedWithCustomError(fx.escrow, "NotParty");
+      await expect(fx.escrow.connect(fx.outsider).submitMilestone(id, 0, "x", DELIV_ROOT("x"))).to.be.revertedWithCustomError(fx.escrow, "NotFreelancer");
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "x", DELIV_ROOT("x"));
+      await expect(fx.escrow.connect(fx.outsider).approveMilestone(id, 0)).to.be.revertedWithCustomError(fx.escrow, "NotClient");
+      await expect(fx.escrow.connect(fx.outsider).requestRevision(id, 0, "r", REV_ROOT("r"))).to.be.revertedWithCustomError(fx.escrow, "NotClient");
+      await expect(fx.escrow.connect(fx.outsider).openDispute(id, 0, "e", EV_ROOT("e"))).to.be.revertedWithCustomError(fx.escrow, "NotParty");
+      await fx.escrow.connect(fx.client).openDispute(id, 0, "e", EV_ROOT("e"));
+      await expect(fx.escrow.connect(fx.outsider).attachAIBrief(id, 0, BRIEF_ROOT, "b", 1)).to.be.revertedWithCustomError(fx.escrow, "NotAIAgent");
+      await expect(fx.escrow.connect(fx.outsider).anchorRoot(id, 0, LOG_ROOT)).to.be.revertedWithCustomError(fx.escrow, "NotAIAgent");
+      await expect(fx.escrow.connect(fx.outsider).proposeSettlement(id, 0, 5000)).to.be.revertedWithCustomError(fx.escrow, "NotParty");
+      await time.increase(2 * DAY + 1);
+      await expect(fx.escrow.connect(fx.outsider).castVote(id, 0, 1)).to.be.revertedWithCustomError(fx.escrow, "NotArbitrator");
     });
 
-    it("payout to a reverting receiver lands in pendingWithdrawals; withdraw() works", async () => {
-      const f = await loadFixture(deployFixture);
-      const rr: any = await (await ethers.getContractFactory("RevertingReceiver")).deploy(await f.escrow.getAddress());
-      const rrAddr = await rr.getAddress();
-      const id = await create(f, { freelancer: rrAddr });
-      const I = f.escrow.interface;
-      await rr.exec(I.encodeFunctionData("acceptContract", [id]));
-      await f.escrow.connect(f.client).depositFunds(id, { value: TOTAL });
-      await rr.exec(I.encodeFunctionData("submitMilestone", [id, 0, "c", h("d")]));
+    it("Fallback with 1 voter pays 100% of 2% arbitrator fee to the sole voter and 0 to non-voters", async () => {
+      const fx = await deployFixture();
+      const { id, amounts } = await createAndFund(fx);
+      const m0 = amounts[0]; // 0.4 AVAX
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "m0", DELIV_ROOT("fb1"));
+      await fx.escrow.connect(fx.client).openDispute(id, 0, "c", EV_ROOT("fbc"));
+      await fx.escrow.connect(fx.freelancer).submitEvidence(id, 0, "f", EV_ROOT("fbf"));
+      await fx.escrow.connect(fx.a1).castVote(id, 0, 1); // only a1 votes!
+      await time.increase(3 * DAY + 1);
 
-      await expect(f.escrow.connect(f.client).approveMilestone(id, 0)).to.emit(f.escrow, "PaymentDeferred").withArgs(rrAddr, AMOUNTS[0]);
-      expect(await ethers.provider.getBalance(rrAddr)).to.equal(0n);
-      expect(await f.escrow.pendingWithdrawals(rrAddr)).to.equal(AMOUNTS[0]);
-      await expectInvariant(f, [rrAddr]);
+      const arbFee = (m0 * 200n) / 10000n; // 0.008 AVAX -> 100% to a1
+      const flArb = arbFee / 2n; // 0.004
+      const clArb = arbFee - flArb; // 0.004
+      const flAfter = m0 / 2n - flArb; // 0.196
+      const pf = (flAfter * 50n) / 10000n; // 0.00098
+      const nf = flAfter - pf; // 0.19502
+      const nc = m0 - m0 / 2n - clArb; // 0.196
 
-      // A hostile receiver cannot block dispute settlement either: the client is still paid.
-      await rr.exec(I.encodeFunctionData("submitMilestone", [id, 1, "c", h("d1")]));
-      await f.escrow.connect(f.client).openDispute(id, 1, "c", h("e1"));
-      await rr.exec(I.encodeFunctionData("submitEvidence", [id, 1, "c", h("f1")]));
-      await f.escrow.connect(f.a1).castVote(id, 1, O.Split);
-      const half = AMOUNTS[1] / 2n;
-      await expect(f.escrow.connect(f.a2).castVote(id, 1, O.Split)).to.changeEtherBalance(f.client, AMOUNTS[1] - half);
-      expect(await f.escrow.pendingWithdrawals(rrAddr)).to.equal(AMOUNTS[0] + half);
-      await expectInvariant(f, [rrAddr]);
-
-      await expect(rr.exec(I.encodeFunctionData("withdraw"))).to.be.reverted; // still rejecting -> WithdrawFailed
-      await rr.setAccept(true);
-      await expect(rr.exec(I.encodeFunctionData("withdraw")))
-        .to.emit(f.escrow, "Withdrawn")
-        .withArgs(rrAddr, AMOUNTS[0] + half);
-      expect(await ethers.provider.getBalance(rrAddr)).to.equal(AMOUNTS[0] + half);
-      expect(await f.escrow.pendingWithdrawals(rrAddr)).to.equal(0n);
-      await expect(rr.exec(I.encodeFunctionData("withdraw"))).to.be.revertedWithCustomError(f.escrow, "NothingToWithdraw");
-      await expectInvariant(f, [rrAddr]);
+      await expect(() => fx.escrow.connect(fx.outsider).executeFallback(id, 0)).to.changeEtherBalances(
+        [fx.freelancer, fx.client, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [nf, nc, pf, arbFee, 0n, 0n]
+      );
+      expect(nf + nc + pf + arbFee).to.equal(m0);
     });
+  });
 
-    it("claimMissedDeadline refunds exactly the remaining Pending amounts", async () => {
-      const f = await loadFixture(fundedFixture);
-      await f.escrow.connect(f.freelancer).submitMilestone(f.id, 0, "c", h("d0"));
-      await f.escrow.connect(f.client).approveMilestone(f.id, 0);
-      const m1 = await f.escrow.getMilestone(f.id, 1);
-      await expect(f.escrow.connect(f.client).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "DeadlineNotPassed");
-      await time.increaseTo(m1.deadline + BigInt(GRACE) - 1n); // next tx lands exactly at deadline + grace
-      await expect(f.escrow.connect(f.client).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "DeadlineNotPassed");
-      await time.increase(1);
-      await expect(f.escrow.connect(f.freelancer).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "NotClient");
-      const tx = f.escrow.connect(f.client).claimMissedDeadline(f.id);
-      await expect(tx).to.changeEtherBalances([f.client, f.escrow], [AMOUNTS[1] + AMOUNTS[2], -(AMOUNTS[1] + AMOUNTS[2])]);
-      await expect(tx).to.emit(f.escrow, "MissedDeadlineRefund").withArgs(f.id, f.client.address, AMOUNTS[1] + AMOUNTS[2]);
-      await expect(tx).to.emit(f.escrow, "EscrowCompleted").withArgs(f.id);
-      expect((await f.escrow.getMilestone(f.id, 1)).status).to.equal(MS.Refunded);
-      expect((await f.escrow.getMilestone(f.id, 2)).status).to.equal(MS.Refunded);
-      expect((await f.escrow.getEscrow(f.id)).status).to.equal(ES.Completed);
-      await expect(f.escrow.connect(f.client).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "InvalidEscrowStatus");
-      await expectInvariant(f);
+  describe("Fee Accounting Exact-Wei Properties (Odd & Small Amounts)", () => {
+    it("exact-wei conservation holds for odd amounts across Approve, Release(3), Refund(2), Split(3), and Settlement", async () => {
+      const oddAmounts: [bigint, bigint, bigint] = [1001n, 333333333333333333n, 7n];
+      const fx = await deployFixture();
+      const { id } = await createAndFund(fx, oddAmounts);
+
+      // M0 (1001 wei): Approve
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 0, "o0", DELIV_ROOT("o0"));
+      const pf0 = (1001n * 50n) / 10000n; // 5 wei
+      const nf0 = 1001n - pf0; // 996 wei
+      await expect(() => fx.escrow.connect(fx.client).approveMilestone(id, 0)).to.changeEtherBalances(
+        [fx.freelancer, fx.treasury],
+        [nf0, pf0]
+      );
+
+      // M1 (333333333333333333 wei): 3-voter Release (a1 Refund, a2 Release, a3 Release -> 3 voters!)
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 1, "o1", DELIV_ROOT("o1"));
+      await fx.escrow.connect(fx.client).openDispute(id, 1, "oc1", EV_ROOT("oc1"));
+      await fx.escrow.connect(fx.freelancer).submitEvidence(id, 1, "of1", EV_ROOT("of1"));
+      await fx.escrow.connect(fx.a1).castVote(id, 1, 2);
+      await fx.escrow.connect(fx.a2).castVote(id, 1, 1);
+
+      const m1 = oddAmounts[1];
+      const perVoter = (m1 * 200n) / 10000n / 3n;
+      const arbPaid = perVoter * 3n;
+      const afterArb = m1 - arbPaid;
+      const pf1 = (afterArb * 50n) / 10000n;
+      const nf1 = afterArb - pf1;
+      await expect(() => fx.escrow.connect(fx.a3).castVote(id, 1, 1)).to.changeEtherBalances(
+        [fx.freelancer, fx.treasury, fx.a1, fx.a2, fx.a3],
+        [nf1, pf1, perVoter, perVoter, perVoter]
+      );
+      expect(nf1 + pf1 + perVoter * 3n).to.equal(m1);
+
+      // M2 (7 wei): 2-voter Refund (fees round down to 0, client gets all 7 wei)
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id, 2, "o2", DELIV_ROOT("o2"));
+      await fx.escrow.connect(fx.client).openDispute(id, 2, "oc2", EV_ROOT("oc2"));
+      await fx.escrow.connect(fx.freelancer).submitEvidence(id, 2, "of2", EV_ROOT("of2"));
+      await fx.escrow.connect(fx.a1).castVote(id, 2, 2);
+      await expect(() => fx.escrow.connect(fx.a2).castVote(id, 2, 2)).to.changeEtherBalances(
+        [fx.client, fx.treasury, fx.a1, fx.a2],
+        [7n, 0n, 0n, 0n]
+      );
+      await assertBalanceInvariant(fx.escrow, [fx.client.address, fx.freelancer.address, fx.treasury.address, fx.a1.address, fx.a2.address, fx.a3.address]);
     });
+  });
 
-    it("claimMissedDeadline refuses while a milestone is Submitted; Cancelled when nothing was paid", async () => {
-      const f = await loadFixture(submittedFixture);
-      await time.increase(40 * DAY);
-      await expect(f.escrow.connect(f.client).claimMissedDeadline(f.id)).to.be.revertedWithCustomError(f.escrow, "MilestoneInProgress");
+  describe("Case 15: Liveness Proof (No Dead-End Reachable States)", () => {
+    it("every reachable (escrowStatus, milestoneStatus) state has a forward exit reaching 0 trapped funds", async () => {
+      const fx = await deployFixture();
+      const LONGEST = 40 * DAY;
+      const amts: [bigint, bigint, bigint] = [10000n, 10000n, 10000n];
 
-      const g = await loadFixture(fundedFixture);
-      await time.increase(11 * DAY + GRACE);
-      await expect(g.escrow.connect(g.client).claimMissedDeadline(g.id)).to.changeEtherBalance(g.client, TOTAL);
-      expect((await g.escrow.getEscrow(g.id)).status).to.equal(ES.Cancelled);
-      await expectInvariant(g);
-    });
+      // 1) (Created, Pending) -> expireContract -> Cancelled
+      const now1 = await time.latest();
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "l1", amts, [now1 + 10 * DAY, now1 + 20 * DAY, now1 + 30 * DAY]);
+      const id1 = await fx.escrow.escrowCount();
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.outsider).expireContract(id1);
+      expect((await fx.escrow.getEscrow(id1)).status).to.equal(ES.Cancelled);
 
-    it("balance invariant holds across several concurrent escrows", async () => {
-      const f = await loadFixture(votingOpenFixture);
-      const id2 = await create(f);
-      await f.escrow.connect(f.freelancer).acceptContract(id2);
-      await f.escrow.connect(f.client).depositFunds(id2, { value: TOTAL });
-      await f.escrow.connect(f.freelancer).submitMilestone(id2, 0, "c", h("x"));
-      await expectInvariant(f);
-      await f.escrow.connect(f.client).approveMilestone(id2, 0);
-      await f.escrow.connect(f.a1).castVote(f.id, 0, O.Split);
-      await f.escrow.connect(f.a2).castVote(f.id, 0, O.Split);
-      await expectInvariant(f);
+      // 2) (Accepted, Pending) -> expireContract -> Cancelled
+      const now2 = await time.latest();
+      await fx.escrow.connect(fx.client).createContract(fx.freelancer.address, [fx.a1.address, fx.a2.address, fx.a3.address], SPEC_ROOT, "l2", amts, [now2 + 10 * DAY, now2 + 20 * DAY, now2 + 30 * DAY]);
+      const id2 = await fx.escrow.escrowCount();
+      await fx.escrow.connect(fx.freelancer).acceptContract(id2);
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.outsider).expireContract(id2);
+      expect((await fx.escrow.getEscrow(id2)).status).to.equal(ES.Cancelled);
+
+      // 3) (Funded, Pending) -> claimMissedDeadline -> Cancelled, 0 trapped
+      const { id: id3 } = await createAndFund(fx, amts);
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.client).claimMissedDeadline(id3);
+      expect((await fx.escrow.getEscrow(id3)).status).to.equal(ES.Cancelled);
+
+      // 4) (Funded, Submitted) -> releaseAfterReviewTimeout -> Approved -> then claimMissedDeadline on remaining -> Completed, 0 trapped
+      const { id: id4 } = await createAndFund(fx, amts);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id4, 0, "l4", DELIV_ROOT("l4"));
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.outsider).releaseAfterReviewTimeout(id4, 0);
+      await fx.escrow.connect(fx.client).claimMissedDeadline(id4);
+      expect((await fx.escrow.getEscrow(id4)).status).to.equal(ES.Completed);
+
+      // 5) (Funded, RevisionRequested) -> claimMissedDeadline -> Cancelled, 0 trapped
+      const { id: id5 } = await createAndFund(fx, amts);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id5, 0, "l5", DELIV_ROOT("l5"));
+      await fx.escrow.connect(fx.client).requestRevision(id5, 0, "lr5", REV_ROOT("lr5"));
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.client).claimMissedDeadline(id5);
+      expect((await fx.escrow.getEscrow(id5)).status).to.equal(ES.Cancelled);
+
+      // 6) (Funded, Disputed) -> executeFallback -> Resolved -> then claimMissedDeadline on remaining -> Completed, 0 trapped
+      const { id: id6 } = await createAndFund(fx, amts);
+      await fx.escrow.connect(fx.freelancer).submitMilestone(id6, 0, "l6", DELIV_ROOT("l6"));
+      await fx.escrow.connect(fx.client).openDispute(id6, 0, "le6", EV_ROOT("le6"));
+      await time.increase(LONGEST);
+      await fx.escrow.connect(fx.outsider).executeFallback(id6, 0);
+      await fx.escrow.connect(fx.client).claimMissedDeadline(id6);
+      expect((await fx.escrow.getEscrow(id6)).status).to.equal(ES.Completed);
+
+      // Contract balance must be EXACTLY 0 wei after all 6 terminal states!
+      expect(await ethers.provider.getBalance(await fx.escrow.getAddress())).to.equal(0n);
     });
   });
 });

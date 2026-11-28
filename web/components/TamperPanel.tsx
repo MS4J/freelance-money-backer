@@ -8,7 +8,7 @@ import {
   fetchWorkingRecordText,
 } from "@/lib/agent";
 import { verifyRootOnChain } from "@/lib/chain";
-import { explorerAddressUrl, shortHash } from "@/lib/config";
+import { shortHash } from "@/lib/config";
 import {
   anchoredRoot,
   buildManifest,
@@ -20,6 +20,7 @@ import {
   ZERO32,
   type Manifest,
 } from "@/lib/merkle";
+import { ExplorerButton } from "./ExplorerButton";
 
 export interface TamperPanelProps {
   title: string;
@@ -30,6 +31,7 @@ export interface TamperPanelProps {
   anchoredRootOnChain: Hex;
   anchoredAt: number;
   contractAddress: string;
+  anchorTxHash?: string | null;
   /** Optional dependency injection for unit testing without network calls. */
   loaders?: {
     loadText?: (cid: string) => Promise<string>;
@@ -66,7 +68,9 @@ function buildMerkleLevels(leaves: Hex[]): Hex[][] {
     const next: Hex[] = [];
     for (let k = 0; k < current.length; k += 2) {
       next.push(
-        k + 1 < current.length ? nodeHash(current[k], current[k + 1]) : current[k]
+        k + 1 < current.length
+          ? nodeHash(current[k], current[k + 1])
+          : current[k]
       );
     }
     levels.push(next);
@@ -91,6 +95,7 @@ export function TamperPanel({
   anchoredRootOnChain,
   anchoredAt,
   contractAddress,
+  anchorTxHash,
   loaders,
   pollIntervalMs = 10000,
 }: TamperPanelProps) {
@@ -103,8 +108,7 @@ export function TamperPanel({
   const [loadedManifest, setLoadedManifest] = useState<Manifest | null>(null);
   const [resolvedCid, setResolvedCid] = useState<string | null>(cid);
 
-  // Purely client-side inspection state (never mutates on-chain or backend files)
-  const [expandedHashes, setExpandedHashes] = useState(false);
+  const [techOpen, setTechOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [sandboxText, setSandboxText] = useState<string | null>(null);
 
@@ -114,8 +118,11 @@ export function TamperPanel({
   );
 
   const runVerification = useCallback(async () => {
-    if (!anchoredRootOnChain || anchoredRootOnChain.toLowerCase() === ZERO32.toLowerCase()) {
-      setState({ kind: "grey", reason: "Not anchored yet" });
+    if (
+      !anchoredRootOnChain ||
+      anchoredRootOnChain.toLowerCase() === ZERO32.toLowerCase()
+    ) {
+      setState({ kind: "grey", reason: "Not fingerprinted on-chain yet" });
       return;
     }
 
@@ -144,7 +151,10 @@ export function TamperPanel({
       setResolvedCid(effectiveCid);
 
       if (!effectiveCid) {
-        setState({ kind: "grey", reason: "Could not load record (CID unavailable)" });
+        setState({
+          kind: "grey",
+          reason: "Could not load file (file ID unavailable)",
+        });
         return;
       }
 
@@ -154,7 +164,7 @@ export function TamperPanel({
       } catch {
         setState({
           kind: "grey",
-          reason: "Could not load record from agent or gateway",
+          reason: "Could not load file from agent or gateway",
         });
         return;
       }
@@ -188,7 +198,8 @@ export function TamperPanel({
       if (loc.status === "manifest_invalid") {
         setState({
           kind: "red",
-          message: "Manifest not trustworthy — tampered record, cannot localize exact line",
+          message:
+            "Manifest not trustworthy — tampered record, cannot localize exact line",
           manifestTrustworthy: false,
           expectedPrefix: anchoredRootOnChain.slice(0, 14),
           actualPrefix: computed.slice(0, 14),
@@ -216,7 +227,16 @@ export function TamperPanel({
     } finally {
       setChecking(false);
     }
-  }, [anchoredRootOnChain, anchoredAt, cid, escrowId, index, kind, loaders, recId]);
+  }, [
+    anchoredRootOnChain,
+    anchoredAt,
+    cid,
+    escrowId,
+    index,
+    kind,
+    loaders,
+    recId,
+  ]);
 
   useEffect(() => {
     void runVerification();
@@ -225,7 +245,10 @@ export function TamperPanel({
   useEffect(() => {
     if (pollIntervalMs <= 0) return;
     const timer = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
         void runVerification();
       }
     }, pollIntervalMs);
@@ -235,7 +258,8 @@ export function TamperPanel({
   const sandboxResult = useMemo(() => {
     if (sandboxText === null || loadedText === null) return null;
     const computed = anchoredRoot(sandboxText);
-    const matches = computed.toLowerCase() === anchoredRootOnChain.toLowerCase();
+    const matches =
+      computed.toLowerCase() === anchoredRootOnChain.toLowerCase();
     const loc = matches
       ? null
       : locateTamper(sandboxText, anchoredRootOnChain, loadedManifest);
@@ -297,29 +321,15 @@ export function TamperPanel({
             )}
             {state.kind === "grey" && (
               <span className="border border-[var(--border-bright)] bg-[var(--ink)] px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--muted-on-dark)]">
-                UNANCHORED / OFFLINE
+                UNCHECKED
               </span>
             )}
           </div>
-
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[var(--muted-on-dark)]">
-            <button
-              type="button"
-              onClick={() => setExpandedHashes((v) => !v)}
-              className="text-left hover:text-[var(--paper)]"
-              title="Click to toggle full cryptographic hashes"
-            >
-              recordId:{" "}
-              <span className="text-[var(--paper)]">
-                {expandedHashes ? recId : shortHash(recId)}
-              </span>
-            </button>
-            {resolvedCid && (
-              <span className="break-all">
-                CID: <span className="text-[var(--paper)]">{resolvedCid}</span>
-              </span>
-            )}
-          </div>
+          {resolvedCid && (
+            <p className="mt-1 font-mono text-[11px] text-[var(--muted-on-dark)]">
+              File ID: <span className="break-all text-[var(--paper)]">{resolvedCid}</span>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -362,36 +372,43 @@ export function TamperPanel({
 
       {state.kind === "grey" && (
         <div className="mt-3 border-l-4 border-[var(--border-bright)] bg-[var(--ink)] px-3 py-2 font-mono text-xs text-[var(--muted-on-dark)]">
-          Status: <span className="font-bold text-[var(--paper)]">Unchecked / Unavailable</span> — {state.reason}
+          Status: <span className="font-bold text-[var(--paper)]">Unavailable</span> — {state.reason}
         </div>
       )}
 
       {isGreenVisual && state.kind === "green" && (
-        <div className="mt-3 border-l-4 border-[var(--verified)] bg-[var(--verified-bg)] px-3 py-2 text-xs text-[var(--verified-text)]">
-          <p className="font-mono font-bold">
-            ✓ Verified: matches on-chain root ({state.lineCount} line{state.lineCount === 1 ? "" : "s"})
-          </p>
-          <p className="mt-1 break-all font-mono text-[11px] text-[var(--muted-on-dark)]">
-            Root:{" "}
-            <span className="text-[var(--paper)]">
-              {expandedHashes ? state.root : shortHash(state.root)}
-            </span>{" "}
-            · Anchored:{" "}
-            {state.anchoredAt ? new Date(state.anchoredAt * 1000).toLocaleString() : "on-chain"}
-            {contractAddress && (
-              <>
-                {" · "}
-                <a
-                  href={explorerAddressUrl(contractAddress)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[var(--paper)] underline hover:text-[var(--gold)]"
-                >
-                  Explorer
-                </a>
-              </>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-l-4 border-[var(--verified)] bg-[var(--verified-bg)] px-3 py-2 text-xs text-[var(--verified-text)]">
+          <div>
+            <p className="font-mono font-bold">
+              ✓ Verified: matches on-chain fingerprint ({state.lineCount} line
+              {state.lineCount === 1 ? "" : "s"})
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--muted-on-dark)]">
+              Fingerprint:{" "}
+              <span className="text-[var(--paper)]">{shortHash(state.root)}</span>{" "}
+              · Recorded:{" "}
+              {state.anchoredAt
+                ? new Date(state.anchoredAt * 1000).toLocaleString()
+                : "on-chain"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {anchorTxHash ? (
+              <ExplorerButton
+                kind="tx"
+                value={anchorTxHash}
+                label="View proof tx"
+              />
+            ) : (
+              contractAddress && (
+                <ExplorerButton
+                  kind="contract"
+                  value={contractAddress}
+                  label="View on Explorer"
+                />
+              )
             )}
-          </p>
+          </div>
         </div>
       )}
 
@@ -401,21 +418,19 @@ export function TamperPanel({
           className="mt-3 border-l-4 border-[var(--red)] bg-[var(--danger-bg)] px-3 py-2.5 text-xs text-[var(--danger-text)]"
         >
           <p className="font-mono text-sm font-bold text-white">
-            ⚠ Root divergence detected (local simulation) —{" "}
+            ⚠ Fingerprint mismatch (local simulation) —{" "}
             {sandboxResult.loc?.status === "tampered"
               ? `Line ${sandboxResult.loc.firstDifferingLine} modified`
-              : "Payload hash mismatch"}
+              : "File content changed"}
           </p>
-          {sandboxResult.loc?.status === "tampered" && sandboxResult.loc.linesAddedOrRemoved && (
-            <p className="mt-0.5 font-mono font-bold">
-              Flag: lines added/removed (line count mismatch).
-            </p>
-          )}
-          <p className="mt-1 break-all font-mono text-[11px]">
-            On-chain Root: {shortHash(anchoredRootOnChain)} · Live Computed: {shortHash(sandboxResult.computed)}
-          </p>
+          {sandboxResult.loc?.status === "tampered" &&
+            sandboxResult.loc.linesAddedOrRemoved && (
+              <p className="mt-0.5 font-mono font-bold">
+                Line count changed (lines added or removed).
+              </p>
+            )}
           <p className="mt-1 text-[11px] opacity-90">
-            Local inspection only — on-chain anchor and stored file are untouched. Click &quot;Restore &amp; Verify&quot; to reset.
+            Local preview only — the on-chain fingerprint and stored file are untouched.
           </p>
         </div>
       )}
@@ -430,7 +445,7 @@ export function TamperPanel({
           </p>
           {state.linesAddedOrRemoved && (
             <p className="mt-0.5 font-mono font-bold">
-              Flag: lines added/removed (line count mismatch).
+              Line count mismatch (lines added or removed).
             </p>
           )}
           <p className="mt-1 font-mono text-[11px]">
@@ -444,11 +459,45 @@ export function TamperPanel({
         </div>
       )}
 
+      <div className="mt-2.5">
+        <button
+          type="button"
+          onClick={() => setTechOpen((v) => !v)}
+          aria-expanded={techOpen}
+          className="font-mono text-[10px] uppercase tracking-wider text-[var(--muted-on-dark)] underline hover:text-[var(--paper)]"
+        >
+          {techOpen ? "Hide technical details" : "Technical details"}
+        </button>
+        {techOpen && (
+          <div className="mt-2 space-y-1 border border-[var(--border-ink)] bg-[var(--ink)] p-2.5 font-mono text-[11px] text-[var(--muted-on-dark)]">
+            <p className="break-all">
+              recordId: <span className="text-[var(--paper)]">{recId}</span>
+            </p>
+            <p className="break-all">
+              On-chain Merkle root:{" "}
+              <span className="text-[var(--paper)]">{anchoredRootOnChain}</span>
+            </p>
+            {resolvedCid && (
+              <p className="break-all">
+                CID: <span className="text-[var(--paper)]">{resolvedCid}</span>
+              </p>
+            )}
+            <div className="pt-1">
+              <ExplorerButton
+                kind="contract"
+                value={contractAddress}
+                label="View contract on Explorer"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       {inspectorOpen && activeTextForTree !== null && proofLevels && (
         <div className="mt-3 space-y-3 border-2 border-[var(--border-bright)] bg-[var(--ink)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="neo-eyebrow">
-              ◆ Live Merkle Proof Path &amp; Raw Payload Inspector
+              ◆ Proof Inspector &amp; Local Tamper Sandbox
             </span>
             {sandboxText !== null && (
               <button
@@ -463,15 +512,16 @@ export function TamperPanel({
 
           <div className="space-y-1.5 font-mono text-[11px]">
             <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--border-ink)] bg-[var(--ink-surface)] px-2.5 py-1.5">
-              <span className="text-[var(--muted-on-dark)]">ANCHORED ROOT</span>
+              <span className="text-[var(--muted-on-dark)]">LIVE FINGERPRINT</span>
               <span
                 className={
-                  proofLevels.root.toLowerCase() === anchoredRootOnChain.toLowerCase()
+                  proofLevels.root.toLowerCase() ===
+                  anchoredRootOnChain.toLowerCase()
                     ? "font-bold text-[var(--verified-text)]"
                     : "font-bold text-[var(--red)]"
                 }
               >
-                {proofLevels.root}
+                {shortHash(proofLevels.root)}
               </span>
             </div>
             <div className="space-y-1 border-l-2 border-[var(--gold)] pl-2.5">
@@ -479,15 +529,17 @@ export function TamperPanel({
                 <div key={depth} className="text-[10px]">
                   <span className="text-[var(--muted-on-dark)]">
                     {depth === 0
-                      ? `L0 · Leaves (${level.length})`
+                      ? `L0 · Lines (${level.length})`
                       : depth === proofLevels.levels.length - 1
-                      ? `L${depth} · Tree Root`
-                      : `L${depth} · Internal Nodes (${level.length})`}
+                      ? `L${depth} · Root`
+                      : `L${depth} · Branch (${level.length})`}
                   </span>
                   <div className="mt-0.5 flex flex-wrap gap-1">
                     {level.slice(0, 6).map((hash, nodeIdx) => {
                       const origLeaf =
-                        depth === 0 && loadedManifest ? loadedManifest.leaves[nodeIdx] : null;
+                        depth === 0 && loadedManifest
+                          ? loadedManifest.leaves[nodeIdx]
+                          : null;
                       const diverged =
                         depth === 0 &&
                         origLeaf &&
@@ -522,11 +574,14 @@ export function TamperPanel({
               htmlFor={`payload-inspector-${recId}`}
               className="block font-mono text-[11px] text-[var(--muted-on-dark)]"
             >
-              Editable Payload Copy (edit any char to test live root divergence — local sandbox only)
+              Edit any character below to test tamper detection (local sandbox only)
             </label>
             <textarea
               id={`payload-inspector-${recId}`}
-              rows={Math.min(8, Math.max(3, activeTextForTree.split("\n").length + 1))}
+              rows={Math.min(
+                8,
+                Math.max(3, activeTextForTree.split("\n").length + 1)
+              )}
               value={activeTextForTree}
               onChange={(e) => setSandboxText(e.target.value)}
               className="neo-input mt-1.5 w-full p-2.5 font-mono text-xs"

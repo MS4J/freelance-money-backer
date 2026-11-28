@@ -1,4 +1,4 @@
-"""FastAPI entry point for the AI dispute analysis agent."""
+"""FastAPI entry point for the Freelance Money Backer AI advisory agent."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from app.analyzer import ConflictError, DisputeAnalyzer, ProgressTracker
 from app.chain import ChainClient
 from app.config import Settings, load_settings
 from app.groq_client import GroqAnalyzerClient
+from app.keeper import PermissionlessKeeper
 from app.merkle import (
     ZERO32,
     build_leaves,
@@ -49,6 +50,7 @@ class AgentContainer:
     groq: GroqAnalyzerClient
     tracker: ProgressTracker
     analyzer: DisputeAnalyzer
+    keeper: PermissionlessKeeper | None = None
     agent_authorized: bool = False
 
 
@@ -101,6 +103,18 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             groq = GroqAnalyzerClient(settings.groq_api_key, settings.groq_model)
             tracker = ProgressTracker()
             analyzer = DisputeAnalyzer(chain=chain, storage=storage, groq=groq, tracker=tracker)
+            keeper = (
+                PermissionlessKeeper(
+                    rpc_url=settings.fuji_rpc_url,
+                    contract_address=settings.contract_address,
+                    abi_path=settings.abi_path,
+                    keeper_private_key=settings.keeper_private_key,
+                    chain_id=settings.chain_id,
+                    interval_seconds=settings.keeper_interval_seconds,
+                )
+                if settings.keeper_enabled
+                else None
+            )
             container = AgentContainer(
                 settings=settings,
                 chain=chain,
@@ -108,6 +122,7 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                 groq=groq,
                 tracker=tracker,
                 analyzer=analyzer,
+                keeper=keeper,
             )
 
         rpc_chain_id = container.chain.get_chain_id()
@@ -124,6 +139,15 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             )
         container.agent_authorized = True
 
+        active_model = container.settings.groq_model if container.groq.is_live else "mock"
+        logger.info(
+            "Freelance Money Backer AI agent starting | provider=Groq model=%s mode=%s contract=%s keeper=%s",
+            active_model,
+            container.settings.groq_mode,
+            container.chain.contract_address,
+            bool(container.keeper),
+        )
+
         if container.groq.is_live:
             container.groq.verify_model_available()
 
@@ -134,12 +158,18 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                 container.chain.agent_address,
                 bal,
             )
+        if container.keeper is not None:
+            container.keeper.start()
         app.state.container = container
-        yield
+        try:
+            yield
+        finally:
+            if container.keeper is not None:
+                await container.keeper.stop()
 
     app = FastAPI(
-        title="Freelance Escrow AI Advisory Agent",
-        version="1.0.0",
+        title="Freelance Money Backer — AI Advisory Agent",
+        version="2.0.0",
         lifespan=lifespan,
     )
 
@@ -179,6 +209,7 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
         c = get_c(request)
+        actual_model = c.settings.groq_model if c.groq.is_live else "mock"
         return HealthResponse(
             ok=True,
             chainId=c.settings.chain_id,
@@ -186,8 +217,11 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             agentAddress=c.chain.agent_address,
             agentIsAuthorized=c.agent_authorized,
             storage=c.storage.storage_mode,  # type: ignore[arg-type]
+            provider="Groq",
+            model=actual_model,
             groqMode=c.settings.groq_mode,  # type: ignore[arg-type]
-            groqModel=c.settings.groq_model if c.groq.is_live else "mock",
+            groqModel=actual_model,
+            keeperEnabled=bool(c.keeper),
         )
 
     @app.post("/records/prepare", response_model=PrepareRecordResponse)
@@ -290,13 +324,21 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             if body.kind == 0:
                 cid = c.chain.get_escrow(body.escrowId)["specCid"]
             elif body.kind == 1:
-                cid = c.chain.get_milestone(body.escrowId, body.index)["deliverableCid"]
+                m_idx = body.index // 3
+                rev = body.index % 3
+                cids = c.chain.get_evidence_and_brief_cids(body.escrowId, m_idx)
+                cid = (cids.get("deliveriesByRev") or {}).get(rev) or c.chain.get_milestone(body.escrowId, m_idx)["deliverableCid"]
             elif body.kind in (2, 3, 4):
                 cids = c.chain.get_evidence_and_brief_cids(body.escrowId, body.index)
                 key = {2: "evidenceClientCid", 3: "evidenceFreelancerCid", 4: "briefCid"}[body.kind]
                 cid = cids.get(key)
+            elif body.kind == 6:
+                m_idx = body.index // 3
+                rev = body.index % 3
+                cids = c.chain.get_evidence_and_brief_cids(body.escrowId, m_idx)
+                cid = (cids.get("revisionsByNum") or {}).get(rev)
         if not cid:
-            raise HTTPException(status_code=404, detail="Could not resolve CID for this record.")
+            raise HTTPException(status_code=404, detail="Could not resolve file ID for this record.")
 
         try:
             raw = c.storage.get_working(cid)

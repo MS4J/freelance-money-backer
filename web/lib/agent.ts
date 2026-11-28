@@ -9,8 +9,11 @@ export interface AgentHealth {
   agentAddress: string;
   agentIsAuthorized: boolean;
   storage: "pinata" | "local";
+  provider?: string;
+  model?: string;
   groqMode: "live" | "mock";
   groqModel?: string;
+  keeperEnabled?: boolean;
 }
 
 export interface PreparedRecord {
@@ -63,6 +66,9 @@ export interface DisputeBrief {
   confidence: number;
   disclaimer: string;
   tamper_findings?: TamperFinding[];
+  model?: string;
+  provider?: string;
+  missing_evidence_note?: string | null;
 }
 
 export interface PipelineStep {

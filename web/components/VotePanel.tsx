@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { OUTCOME_LABELS } from "@/lib/validation";
-import { shortAddr } from "@/lib/config";
+import { formatBpsPercent, shortAddr } from "@/lib/config";
+import { ExplorerButton } from "./ExplorerButton";
 
 interface VotePanelProps {
   escrowId: bigint;
@@ -16,6 +17,9 @@ interface VotePanelProps {
   outcomeExecuted: boolean;
   finalOutcome: number;
   canVote: boolean;
+  arbitratorFeeBps?: number;
+  platformFeeBps?: number;
+  resolvedTxHash?: string | null;
   onVote: (outcome: 1 | 2 | 3) => Promise<void>;
 }
 
@@ -30,6 +34,9 @@ export function VotePanel({
   outcomeExecuted,
   finalOutcome,
   canVote,
+  arbitratorFeeBps = 200,
+  platformFeeBps = 50,
+  resolvedTxHash,
   onVote,
 }: VotePanelProps) {
   const [submitting, setSubmitting] = useState(false);
@@ -53,9 +60,9 @@ export function VotePanel({
     <section className="neo-ink-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="neo-eyebrow">◆ 2-OF-3 HUMAN TRIBUNAL // BINDING</p>
+          <p className="neo-eyebrow">◆ 2-OF-3 HUMAN ARBITRATION</p>
           <h3 className="font-display mt-1 text-2xl leading-none text-[var(--paper)]">
-            Human Arbitration Panel — Milestone #{milestoneIndex + 1}
+            Arbitrator Votes — Milestone #{milestoneIndex + 1}
           </h3>
         </div>
         <span className="border-2 border-[var(--paper)] bg-[var(--ink)] px-2.5 py-1 font-mono text-xs font-bold uppercase text-[var(--paper)]">
@@ -64,8 +71,7 @@ export function VotePanel({
       </div>
 
       <p className="mt-2 text-xs text-[var(--muted-on-dark)]">
-        2-of-3 matching votes settle immediately. If all 3 arbitrators vote differently in Round 1,
-        votes clear for one re-vote round; a second 3-way split or missed deadline splits 50/50.
+        2 matching votes settle immediately; a 3-way tie triggers one re-vote, then a 50/50 split.
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -81,10 +87,19 @@ export function VotePanel({
                   : "border-[var(--border-bright)] bg-[var(--ink)]"
               }`}
             >
-              <p className="font-mono text-[11px] text-[var(--muted-on-dark)]">
-                <span className="text-[var(--gold)]">0{idx + 1} ◆</span> {shortAddr(arb)}
-                {idx === myIdx ? " (YOU)" : ""}
-              </p>
+              <div className="flex items-center justify-between gap-1 font-mono text-[11px] text-[var(--muted-on-dark)]">
+                <span>
+                  <span className="text-[var(--gold)]">0{idx + 1} ◆</span>{" "}
+                  {shortAddr(arb)}
+                  {idx === myIdx ? " (YOU)" : ""}
+                </span>
+                <ExplorerButton
+                  kind="address"
+                  value={arb}
+                  variant="icon"
+                  label={`View arbitrator ${idx + 1} on Explorer`}
+                />
+              </div>
               <p className="font-display mt-1.5 text-xl leading-none text-[var(--paper)]">
                 {OUTCOME_LABELS[v]}
               </p>
@@ -107,11 +122,21 @@ export function VotePanel({
       </div>
 
       {outcomeExecuted ? (
-        <p className="mt-3 border-l-4 border-[var(--verified)] bg-[var(--verified-bg)] p-2.5 font-mono text-xs font-bold uppercase text-[var(--verified-text)]">
-          ✓ RULING EXECUTED: {OUTCOME_LABELS[finalOutcome]}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-l-4 border-[var(--verified)] bg-[var(--verified-bg)] p-2.5 font-mono text-xs font-bold uppercase text-[var(--verified-text)]">
+          <span>✓ RULING EXECUTED: {OUTCOME_LABELS[finalOutcome]}</span>
+          {resolvedTxHash && (
+            <ExplorerButton
+              kind="tx"
+              value={resolvedTxHash}
+              label="Ruling tx"
+            />
+          )}
+        </div>
       ) : myIdx >= 0 ? (
-        <div className="mt-3">
+        <div className="mt-3 space-y-2">
+          <p className="font-mono text-[11px] text-[var(--muted-on-dark)]">
+            Fees on ruling: {formatBpsPercent(arbitratorFeeBps)} arbitration fee split equally among voters; {formatBpsPercent(platformFeeBps)} platform fee on any freelancer payout.
+          </p>
           {myVote !== 0 ? (
             <p className="font-mono text-xs text-[var(--paper)]">
               You voted <strong>{OUTCOME_LABELS[myVote]}</strong> in Round {round}.

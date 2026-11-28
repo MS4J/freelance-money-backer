@@ -213,7 +213,9 @@ class PinataStorage(StorageAdapter):
         return {"Authorization": f"Bearer {self.jwt}"}
 
     def put_record(self, text_bytes: bytes, label: str, manifest: dict[str, Any]) -> StoredRecord:
-        safe_label = re.sub(r"[^A-Za-z0-9._-]", "_", label or "record")[:64]
+        safe_label = re.sub(r"[^A-Za-z0-9._-]", "_", label or "record")[:54]
+        if not safe_label.startswith("fm-backer-"):
+            safe_label = f"fm-backer-{safe_label}"[:64]
         with httpx.Client(timeout=30.0) as client:
             r1 = client.post(
                 self.PIN_FILE_URL,

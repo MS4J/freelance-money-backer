@@ -36,14 +36,17 @@ class DisputeBrief(BaseModel):
     suspected_manipulation: SuspectedManipulation
     recommendation: Literal["APPROVE", "PARTIAL", "REFUND"]
     confidence: float = Field(..., ge=0.0, le=1.0)
-    disclaimer: str = Field(default="Advisory only; arbitrators decide.", max_length=300)
+    disclaimer: str = Field(default="Advisory only; human arbitrators decide.", max_length=300)
     tamper_findings: list[TamperFinding] = Field(default_factory=list)
+    model: str = Field(default="", max_length=120)
+    provider: str = Field(default="Groq", max_length=60)
+    missing_evidence_note: str = Field(default="", max_length=500)
 
     @field_validator("disclaimer", mode="before")
     @classmethod
     def ensure_disclaimer(cls, v: Any) -> str:
         s = str(v or "").strip()
-        return s if s else "Advisory only; arbitrators decide."
+        return s if s else "Advisory only; human arbitrators decide."
 
 
 RECOMMENDATION_TO_ENUM: dict[str, int] = {
@@ -60,8 +63,11 @@ class HealthResponse(BaseModel):
     agentAddress: str
     agentIsAuthorized: bool
     storage: Literal["pinata", "local"]
+    provider: str = "Groq"
+    model: str
     groqMode: Literal["live", "mock"]
     groqModel: str
+    keeperEnabled: bool = False
 
 
 class PrepareRecordJsonRequest(BaseModel):
@@ -79,7 +85,7 @@ class PrepareRecordResponse(BaseModel):
 
 class VerifyRequest(BaseModel):
     escrowId: int = Field(..., ge=1)
-    kind: int = Field(..., ge=0, le=5)
+    kind: int = Field(..., ge=0, le=7)
     index: int = Field(..., ge=0, le=255)
     cid: str | None = None
 

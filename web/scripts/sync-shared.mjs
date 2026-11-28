@@ -24,9 +24,12 @@ if (existsSync(deployPath)) {
   }
   const updates = {
     NEXT_PUBLIC_CONTRACT_ADDRESS: dep.address || existing.get("NEXT_PUBLIC_CONTRACT_ADDRESS") || "",
-    NEXT_PUBLIC_FUJI_RPC_URL: "https://api.avax-test.network/ext/bc/C/rpc",
+    NEXT_PUBLIC_FUJI_RPC_URL:
+      existing.get("NEXT_PUBLIC_FUJI_RPC_URL") || "https://avalanche-fuji-c-chain-rpc.publicnode.com",
     NEXT_PUBLIC_EXPLORER_BASE:
       dep.explorerBase || existing.get("NEXT_PUBLIC_EXPLORER_BASE") || "https://testnet.snowtrace.io",
+    NEXT_PUBLIC_EXPLORER_TX_PATH: existing.get("NEXT_PUBLIC_EXPLORER_TX_PATH") || "/tx/{hash}",
+    NEXT_PUBLIC_EXPLORER_ADDRESS_PATH: existing.get("NEXT_PUBLIC_EXPLORER_ADDRESS_PATH") || "/address/{address}",
     NEXT_PUBLIC_AGENT_URL: existing.get("NEXT_PUBLIC_AGENT_URL") || "http://localhost:8000",
     NEXT_PUBLIC_DEPLOY_BLOCK:
       dep.deployBlock !== null && dep.deployBlock !== undefined

@@ -7,24 +7,29 @@
         "type": "address"
       },
       {
-        "internalType": "uint64",
-        "name": "reviewWindow_",
-        "type": "uint64"
+        "internalType": "address",
+        "name": "treasury_",
+        "type": "address"
       },
       {
-        "internalType": "uint64",
-        "name": "evidenceWindow_",
-        "type": "uint64"
+        "internalType": "uint64[7]",
+        "name": "windows_",
+        "type": "uint64[7]"
       },
       {
-        "internalType": "uint64",
-        "name": "votingWindow_",
-        "type": "uint64"
+        "internalType": "uint8",
+        "name": "maxRevisions_",
+        "type": "uint8"
       },
       {
-        "internalType": "uint64",
-        "name": "gracePeriod_",
-        "type": "uint64"
+        "internalType": "uint16",
+        "name": "arbitratorFeeBps_",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "platformFeeBps_",
+        "type": "uint16"
       }
     ],
     "stateMutability": "nonpayable",
@@ -49,6 +54,11 @@
   {
     "inputs": [],
     "name": "BriefAlreadyAttached",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "CannotConfirmOwnProposal",
     "type": "error"
   },
   {
@@ -109,6 +119,16 @@
     "type": "error"
   },
   {
+    "inputs": [],
+    "name": "InvalidFee",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidMaxRevisions",
+    "type": "error"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint8",
@@ -147,12 +167,27 @@
   },
   {
     "inputs": [],
+    "name": "InvalidShareBps",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidWindow",
     "type": "error"
   },
   {
     "inputs": [],
     "name": "MilestoneInProgress",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "NoMutualCancelPending",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "NoSettlementProposal",
     "type": "error"
   },
   {
@@ -234,12 +269,27 @@
   },
   {
     "inputs": [],
+    "name": "RevisionsExhausted",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "SettlementShareMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "VotingNotOpen",
     "type": "error"
   },
   {
     "inputs": [],
     "name": "VotingStillOpen",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "WindowNotExpired",
     "type": "error"
   },
   {
@@ -327,6 +377,31 @@
       }
     ],
     "name": "AIBriefAttached",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "index",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "newDeadline",
+        "type": "uint64"
+      }
+    ],
+    "name": "DeadlineExtended",
     "type": "event"
   },
   {
@@ -501,6 +576,25 @@
         "type": "uint256"
       },
       {
+        "indexed": false,
+        "internalType": "enum FreelanceEscrow.EscrowStatus",
+        "name": "previousStatus",
+        "type": "uint8"
+      }
+    ],
+    "name": "EscrowExpired",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
         "indexed": true,
         "internalType": "uint8",
         "name": "index",
@@ -526,6 +620,87 @@
       }
     ],
     "name": "EvidenceSubmitted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "milestone",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "arbitratorFeeTotal",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "platformFee",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "voters",
+        "type": "uint8"
+      }
+    ],
+    "name": "FeesCharged",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "arbitratorFeeBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "platformFeeBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "FeesUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "freelancer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "refundedAmount",
+        "type": "uint256"
+      }
+    ],
+    "name": "FreelancerResigned",
     "type": "event"
   },
   {
@@ -601,6 +776,12 @@
       },
       {
         "indexed": false,
+        "internalType": "uint8",
+        "name": "revisionNumber",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
         "internalType": "string",
         "name": "deliverableCid",
         "type": "string"
@@ -638,6 +819,44 @@
       }
     ],
     "name": "MissedDeadlineRefund",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "refundedAmount",
+        "type": "uint256"
+      }
+    ],
+    "name": "MutualCancelExecuted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "proposer",
+        "type": "address"
+      }
+    ],
+    "name": "MutualCancelRequested",
     "type": "event"
   },
   {
@@ -708,6 +927,49 @@
     "inputs": [
       {
         "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "index",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "revisionNumber",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "revisionDeadline",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "reasonCid",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "reasonRoot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "RevisionRequested",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "bytes32",
         "name": "id",
         "type": "bytes32"
@@ -732,6 +994,99 @@
       }
     ],
     "name": "RootAnchored",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "index",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "freelancerShareBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "freelancerNet",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "clientAmount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "platformFee",
+        "type": "uint256"
+      }
+    ],
+    "name": "SettlementExecuted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "escrowId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "index",
+        "type": "uint8"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "proposer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "freelancerShareBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "SettlementProposed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "previousTreasury",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newTreasury",
+        "type": "address"
+      }
+    ],
+    "name": "TreasuryUpdated",
     "type": "event"
   },
   {
@@ -805,6 +1160,58 @@
   },
   {
     "inputs": [],
+    "name": "BPS_DENOMINATOR",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_ARBITRATOR_FEE_BPS",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_PLATFORM_FEE_BPS",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_REVISIONS_CAP",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "MILESTONE_COUNT",
     "outputs": [
       {
@@ -827,6 +1234,42 @@
     "name": "acceptContract",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint16",
+        "name": "freelancerShareBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "acceptSettlement",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "acceptWindow",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -887,6 +1330,19 @@
     "name": "approveMilestone",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "arbitratorFeeBps",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -964,14 +1420,9 @@
         "internalType": "uint256",
         "name": "id",
         "type": "uint256"
-      },
-      {
-        "internalType": "uint8",
-        "name": "i",
-        "type": "uint8"
       }
     ],
-    "name": "claimAfterReviewTimeout",
+    "name": "claimMissedDeadline",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -984,7 +1435,7 @@
         "type": "uint256"
       }
     ],
-    "name": "claimMissedDeadline",
+    "name": "confirmMutualCancel",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -1031,6 +1482,30 @@
       }
     ],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "milestoneIndex",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint8",
+        "name": "revisionNumber",
+        "type": "uint8"
+      }
+    ],
+    "name": "deliveryRecordIndex",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "pure",
     "type": "function"
   },
   {
@@ -1088,6 +1563,55 @@
     "name": "executeFallback",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "expireContract",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint64",
+        "name": "newDeadline",
+        "type": "uint64"
+      }
+    ],
+    "name": "extendDeadline",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "fundingWindow",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1275,9 +1799,100 @@
             "internalType": "uint64",
             "name": "createdAt",
             "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "acceptedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "fundedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "mutualCancelProposer",
+            "type": "address"
           }
         ],
         "internalType": "struct FreelanceEscrow.Escrow",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "getEscrowTerms",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "acceptWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "fundingWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "reviewWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "revisionWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "evidenceWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "votingWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "graceWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "maxRevisions",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint16",
+            "name": "arbitratorFeeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "platformFeeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "address",
+            "name": "treasury",
+            "type": "address"
+          }
+        ],
+        "internalType": "struct FreelanceEscrow.EscrowTerms",
         "name": "",
         "type": "tuple"
       }
@@ -1326,6 +1941,16 @@
             "internalType": "string",
             "name": "deliverableCid",
             "type": "string"
+          },
+          {
+            "internalType": "uint8",
+            "name": "revisionCount",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint64",
+            "name": "revisionDeadline",
+            "type": "uint64"
           }
         ],
         "internalType": "struct FreelanceEscrow.Milestone",
@@ -1374,12 +1999,73 @@
             "type": "uint32"
           },
           {
+            "internalType": "uint32",
+            "name": "contractsAbandoned",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "missedDeadlines",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "revisionsRequested",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "settlements",
+            "type": "uint32"
+          },
+          {
             "internalType": "uint256",
             "name": "totalEarned",
             "type": "uint256"
           }
         ],
         "internalType": "struct FreelanceEscrow.Stats",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      }
+    ],
+    "name": "getSettlementProposal",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "proposer",
+            "type": "address"
+          },
+          {
+            "internalType": "uint16",
+            "name": "freelancerShareBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "bool",
+            "name": "active",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct FreelanceEscrow.SettlementProposal",
         "name": "",
         "type": "tuple"
       }
@@ -1449,6 +2135,32 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "graceWindow",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "maxRevisions",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -1509,6 +2221,42 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "platformFeeBps",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint16",
+        "name": "freelancerShareBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "proposeSettlement",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -1538,6 +2286,24 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      }
+    ],
+    "name": "releaseAfterReviewTimeout",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
@@ -1545,8 +2311,75 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "requestMutualCancel",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint8",
+        "name": "i",
+        "type": "uint8"
+      },
+      {
+        "internalType": "string",
+        "name": "reasonCid",
+        "type": "string"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "reasonRoot",
+        "type": "bytes32"
+      }
+    ],
+    "name": "requestRevision",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "resign",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "reviewWindow",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "revisionWindow",
     "outputs": [
       {
         "internalType": "uint64",
@@ -1566,6 +2399,37 @@
       }
     ],
     "name": "setAIAgent",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint16",
+        "name": "newArbitratorFeeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "newPlatformFeeBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "setFees",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "newTreasury",
+        "type": "address"
+      }
+    ],
+    "name": "setTreasury",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -1637,6 +2501,19 @@
     "name": "transferOwnership",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "treasury",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {

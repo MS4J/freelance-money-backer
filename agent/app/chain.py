@@ -1,4 +1,4 @@
-"""Web3.py chain client for reading FreelanceEscrow state and sending agent-signed transactions."""
+"""Web3.py chain client for reading FreelanceEscrow v2 state and sending agent-signed transactions."""
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ def _to_bytes32(val: str) -> bytes:
 class ChainClient:
     """Thread-safe web3.py wrapper restricted to reads + `attachAIBrief` + `anchorRoot`."""
 
-    # Avalanche Fuji public RPC enforces a 100-block max range for eth_getLogs.
     LOG_CHUNK_SIZE = 100
 
     def __init__(
@@ -51,10 +50,6 @@ class ChainClient:
         self.agent_address: str = self._account.address
         self._tx_lock = threading.Lock()
         self._next_nonce: int | None = None
-
-    # ------------------------------------------------------------------
-    # Reads
-    # ------------------------------------------------------------------
 
     def get_chain_id(self) -> int:
         return int(self.w3.eth.chain_id)
@@ -94,6 +89,9 @@ class ChainClient:
             "paidToFreelancer": int(e[5]),
             "specCid": e[6],
             "createdAt": int(e[7]),
+            "acceptedAt": int(e[8]) if len(e) > 8 else 0,
+            "fundedAt": int(e[9]) if len(e) > 9 else 0,
+            "mutualCancelProposer": e[10] if len(e) > 10 else "0x0000000000000000000000000000000000000000",
         }
 
     def get_milestone(self, escrow_id: int, index: int) -> dict[str, Any]:
@@ -104,6 +102,8 @@ class ChainClient:
             "submittedAt": int(m[2]),
             "status": int(m[3]),
             "deliverableCid": m[4],
+            "revisionCount": int(m[5]) if len(m) > 5 else 0,
+            "revisionDeadline": int(m[6]) if len(m) > 6 else 0,
         }
 
     def get_dispute(self, escrow_id: int, index: int) -> dict[str, Any]:
@@ -141,12 +141,8 @@ class ChainClient:
             cur = end + 1
         return out
 
-    def get_evidence_and_brief_cids(self, escrow_id: int, index: int) -> dict[str, str | None]:
-        """Resolve evidence and AI brief CIDs emitted in logs for (escrowId, milestoneIndex).
-
-        Uses Routescan's Fuji logs API first (single request across unlimited blocks) and
-        falls back to 100-block chunked RPC getLogs if unavailable.
-        """
+    def get_evidence_and_brief_cids(self, escrow_id: int, index: int) -> dict[str, Any]:
+        """Resolve evidence, brief, delivery version history, and revision request CIDs for (escrowId, milestone)."""
         escrow = self.get_escrow(escrow_id)
         client_addr = escrow["client"].lower()
         freelancer_addr = escrow["freelancer"].lower()
@@ -154,8 +150,10 @@ class ChainClient:
         client_ev_cid: str | None = None
         freelancer_ev_cid: str | None = None
         brief_cid: str | None = None
+        deliveries_by_rev: dict[int, str] = {}
+        revisions_by_num: dict[int, str] = {}
 
-        # Fast path: Routescan Fuji logs API (single HTTP call, no 100-block RPC limit)
+        # Fast path: Routescan Fuji logs API
         try:
             import httpx
 
@@ -177,6 +175,8 @@ class ChainClient:
                 if isinstance(items, list):
                     ev_abi = self.contract.events.EvidenceSubmitted()
                     br_abi = self.contract.events.AIBriefAttached()
+                    sub_abi = self.contract.events.MilestoneSubmitted()
+                    rev_abi = self.contract.events.RevisionRequested()
                     for raw in items:
                         log_obj = {
                             "address": self.contract_address,
@@ -186,38 +186,52 @@ class ChainClient:
                             "transactionHash": bytes.fromhex(raw["transactionHash"][2:]),
                             "transactionIndex": 0,
                             "blockHash": b"\x00" * 32,
-                            "logIndex": int(raw.get("logIndex", "0x0"), 16) if raw.get("logIndex", "0x") != "0x" else 0,
+                            "logIndex": int(raw.get("logIndex", "0x0"), 16)
+                            if raw.get("logIndex", "0x") != "0x"
+                            else 0,
                         }
-                        try:
-                            dec = ev_abi.process_log(log_obj)
-                            if int(dec["args"]["index"]) == int(index):
-                                party = str(dec["args"]["party"]).lower()
-                                if party == client_addr:
-                                    client_ev_cid = str(dec["args"]["evidenceCid"])
-                                elif party == freelancer_addr:
-                                    freelancer_ev_cid = str(dec["args"]["evidenceCid"])
-                            continue
-                        except Exception:
-                            pass
-                        try:
-                            dec = br_abi.process_log(log_obj)
-                            if int(dec["args"]["index"]) == int(index):
-                                brief_cid = str(dec["args"]["briefCid"])
-                        except Exception:
-                            pass
+                        for abi_ev, tag in (
+                            (ev_abi, "ev"),
+                            (br_abi, "br"),
+                            (sub_abi, "sub"),
+                            (rev_abi, "rev"),
+                        ):
+                            try:
+                                dec = abi_ev.process_log(log_obj)
+                                if int(dec["args"]["index"]) != int(index):
+                                    break
+                                if tag == "ev":
+                                    party = str(dec["args"]["party"]).lower()
+                                    if party == client_addr:
+                                        client_ev_cid = str(dec["args"]["evidenceCid"])
+                                    elif party == freelancer_addr:
+                                        freelancer_ev_cid = str(dec["args"]["evidenceCid"])
+                                elif tag == "br":
+                                    brief_cid = str(dec["args"]["briefCid"])
+                                elif tag == "sub":
+                                    rev_num = int(dec["args"].get("revisionNumber", 0))
+                                    deliveries_by_rev[rev_num] = str(dec["args"]["deliverableCid"])
+                                elif tag == "rev":
+                                    rev_num = int(dec["args"]["revisionNumber"])
+                                    revisions_by_num[rev_num] = str(dec["args"]["reasonCid"])
+                                break
+                            except Exception:
+                                continue
                     return {
                         "evidenceClientCid": client_ev_cid,
                         "evidenceFreelancerCid": freelancer_ev_cid,
                         "briefCid": brief_cid,
+                        "deliveriesByRev": deliveries_by_rev,
+                        "revisionsByNum": revisions_by_num,
                     }
         except Exception:
             pass
 
-        ev_logs = self._get_logs_chunked(
+        # Fallback: chunked RPC getLogs
+        for ev in self._get_logs_chunked(
             self.contract.events.EvidenceSubmitted(),
             {"escrowId": int(escrow_id), "index": int(index)},
-        )
-        for ev in ev_logs:
+        ):
             party = str(ev["args"]["party"]).lower()
             cid = str(ev["args"]["evidenceCid"])
             if party == client_addr:
@@ -231,15 +245,26 @@ class ChainClient:
         )
         brief_cid = str(brief_logs[-1]["args"]["briefCid"]) if brief_logs else None
 
+        for sub in self._get_logs_chunked(
+            self.contract.events.MilestoneSubmitted(),
+            {"escrowId": int(escrow_id), "index": int(index)},
+        ):
+            rev_num = int(sub["args"].get("revisionNumber", 0))
+            deliveries_by_rev[rev_num] = str(sub["args"]["deliverableCid"])
+
+        for rev in self._get_logs_chunked(
+            self.contract.events.RevisionRequested(),
+            {"escrowId": int(escrow_id), "index": int(index)},
+        ):
+            revisions_by_num[int(rev["args"]["revisionNumber"])] = str(rev["args"]["reasonCid"])
+
         return {
             "evidenceClientCid": client_ev_cid,
             "evidenceFreelancerCid": freelancer_ev_cid,
             "briefCid": brief_cid,
+            "deliveriesByRev": deliveries_by_rev,
+            "revisionsByNum": revisions_by_num,
         }
-
-    # ------------------------------------------------------------------
-    # Agent-signed writes (serialized, nonce-managed, gas margin, 1 retry)
-    # ------------------------------------------------------------------
 
     def _send_agent_tx(self, fn_call: Any) -> str:
         rpc_chain_id = self.get_chain_id()
@@ -309,7 +334,6 @@ class ChainClient:
         return self._send_agent_tx(fn)
 
     def anchor_root(self, escrow_id: int, index: int, root: str) -> str:
-        """Call the 3-arg ABI: anchorRoot(uint256 escrowId, uint8 index, bytes32 root)."""
         fn = self.contract.functions.anchorRoot(
             int(escrow_id),
             int(index),

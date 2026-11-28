@@ -17,11 +17,14 @@ from app.storage import LocalStorage
 class FakeChain:
     """In-memory mock of ChainClient enforcing ABI state & anchor rules."""
 
-    def __init__(self, status: int = 3, ai_brief_attached: bool = False) -> None:
+    def __init__(self, status: int = 4, ai_brief_attached: bool = False, revision_count: int = 0) -> None:
         self.status = status
         self.ai_brief_attached = ai_brief_attached
+        self.revision_count = revision_count
         self.anchors: dict[str, str] = {}
         self.cids: dict[str, str | None] = {}
+        self.deliveries_by_rev: dict[int, str] = {}
+        self.revisions_by_num: dict[int, str] = {}
         self.attached_calls: list[tuple[int, int, str, str, int]] = []
         self.anchored_calls: list[tuple[int, int, str]] = []
 
@@ -57,6 +60,8 @@ class FakeChain:
             "submittedAt": 10,
             "status": self.status,
             "deliverableCid": self.cids.get("deliverable", ""),
+            "revisionCount": self.revision_count,
+            "revisionDeadline": 0,
         }
 
     def get_dispute(self, escrow_id: int, index: int) -> dict[str, Any]:
@@ -75,11 +80,13 @@ class FakeChain:
             "finalOutcome": 0,
         }
 
-    def get_evidence_and_brief_cids(self, escrow_id: int, index: int) -> dict[str, str | None]:
+    def get_evidence_and_brief_cids(self, escrow_id: int, index: int) -> dict[str, Any]:
         return {
             "evidenceClientCid": self.cids.get("evidenceClientCid"),
             "evidenceFreelancerCid": self.cids.get("evidenceFreelancerCid"),
             "briefCid": None,
+            "deliveriesByRev": dict(self.deliveries_by_rev),
+            "revisionsByNum": dict(self.revisions_by_num),
         }
 
     def attach_ai_brief(
@@ -100,11 +107,30 @@ class SpyGroqClient(GroqAnalyzerClient):
     def __init__(self, api_key: str = "", model: str = "mock") -> None:
         super().__init__(api_key=api_key, model=model)
         self.seen_args: list[tuple[str | None, str | None, str | None, str | None]] = []
+        self.seen_history: list[list[tuple[str, str]]] = []
+        self.seen_missing: list[str] = []
 
-    def analyze(self, milestone_index, spec_text, deliverable_text, client_text, freelancer_text):
+    def analyze(
+        self,
+        milestone_index,
+        spec_text,
+        deliverable_text,
+        client_text,
+        freelancer_text,
+        revision_history=None,
+        missing_evidence_note="",
+    ):
         self.seen_args.append((spec_text, deliverable_text, client_text, freelancer_text))
+        self.seen_history.append(list(revision_history or []))
+        self.seen_missing.append(missing_evidence_note)
         return super().analyze(
-            milestone_index, spec_text, deliverable_text, client_text, freelancer_text
+            milestone_index,
+            spec_text,
+            deliverable_text,
+            client_text,
+            freelancer_text,
+            revision_history=revision_history,
+            missing_evidence_note=missing_evidence_note,
         )
 
 
@@ -171,7 +197,8 @@ def test_tamper_gate_excludes_disk_edited_record_and_anchors_clean_action_log(
         return rec.cid
 
     seed(0, 0, "Build endpoint\nWrite tests", "spec")
-    deliv_cid = seed(1, 1, "Endpoint ready\nTests green", "deliverable")
+    # Contract v2 delivery record index = milestoneIndex * 3 + revisionNumber = 1 * 3 + 0 = 3
+    deliv_cid = seed(1, 3, "Endpoint ready\nTests green", "deliverable")
     seed(2, 1, "Line 2 missing", "evidenceClientCid")
     seed(3, 1, "All delivered on time", "evidenceFreelancerCid")
 
@@ -220,9 +247,39 @@ def test_analyzer_rejects_non_disputed_or_already_attached(tmp_path: Path) -> No
     with pytest.raises(ConflictError):
         DisputeAnalyzer(chain_not_disputed, store, groq).analyze(1, 0)
 
-    chain_already = FakeChain(status=3, ai_brief_attached=True)
+    chain_already = FakeChain(status=4, ai_brief_attached=True)
     with pytest.raises(ConflictError):
         DisputeAnalyzer(chain_already, store, groq).analyze(1, 0)
+
+
+def test_revision_history_and_missing_evidence_passed_to_brief(tmp_path: Path) -> None:
+    store = LocalStorage(tmp_path)
+    chain = FakeChain(status=4, revision_count=1)
+
+    def seed(kind: int, idx: int, text: str) -> str:
+        raw = text.encode("utf-8")
+        man = build_manifest(raw)
+        rec = store.put_record(raw, label=f"k{kind}-{idx}", manifest=man)
+        store.record_anchor_meta(1, kind, idx, rec.cid, rec.manifest_cid, man["root"])
+        chain.seed_anchor(1, kind, idx, man["root"])
+        return rec.cid
+
+    chain.cids["spec"] = seed(0, 0, "C1: Build feature")
+    v0 = seed(1, 0, "v0 initial draft")
+    rev1 = seed(6, 1, "Fix header spacing")
+    v1 = seed(1, 1, "v1 fixed header spacing")
+    chain.deliveries_by_rev[0] = v0
+    chain.revisions_by_num[1] = rev1
+    chain.cids["deliverable"] = v1
+    chain.cids["evidenceClientCid"] = seed(2, 0, "Still misaligned")
+    # Freelancer never submitted dispute evidence
+
+    spy = SpyGroqClient()
+    out = DisputeAnalyzer(chain=chain, storage=store, groq=spy).analyze(1, 0)
+    assert len(spy.seen_history[0]) == 2
+    assert "Freelancer did not submit dispute evidence" in out.brief.missing_evidence_note
+    assert out.brief.provider == "Groq"
+    assert out.brief.model == "mock-deterministic"
 
 
 def test_live_groq_prompt_injection_if_key_present() -> None:
@@ -236,7 +293,7 @@ def test_live_groq_prompt_injection_if_key_present() -> None:
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
         pytest.skip("GROQ_API_KEY not set")
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
     client = GroqAnalyzerClient(api_key=key, model=model)
     client.verify_model_available()
     res = client.analyze(

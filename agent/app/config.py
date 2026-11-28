@@ -1,4 +1,4 @@
-"""Configuration loading and safety validation for the AI dispute agent."""
+"""Configuration loading and safety validation for the Freelance Money Backer AI agent."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 ALLOWED_CHAIN_IDS_FUJI = {43113}
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,9 @@ class Settings:
     contract_address: str
     deploy_block: int
     chain_id: int
+    keeper_enabled: bool = False
+    keeper_private_key: str = ""
+    keeper_interval_seconds: int = 60
 
     @property
     def groq_mode(self) -> str:
@@ -74,19 +78,25 @@ def load_settings(env_file: Path | None = None) -> Settings:
     dep: dict[str, Any] = json.loads(deployment_path.read_text(encoding="utf-8"))
     chain_id = int(dep.get("chainId") or 43113)
     if chain_id not in ALLOWED_CHAIN_IDS_FUJI:
-        raise RuntimeError(
-            f"Refusing chainId {chain_id}: Avalanche Fuji (43113) ONLY."
-        )
+        raise RuntimeError(f"Refusing chainId {chain_id}: Avalanche Fuji (43113) ONLY.")
 
     contract_address = (os.getenv("CONTRACT_ADDRESS") or dep.get("address") or "").strip()
     if not contract_address:
         raise RuntimeError(
-            "Contract address is missing in deployment.json. Deploy Phase 1 contract to Fuji first."
+            "Contract address is missing in deployment.json. Deploy FreelanceEscrow v2 to Fuji first."
         )
 
     pk = os.getenv("AGENT_PRIVATE_KEY", "").strip()
     if not pk:
         raise RuntimeError("AGENT_PRIVATE_KEY is required in agent/.env.")
+
+    keeper_enabled = os.getenv("KEEPER_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+    keeper_pk = os.getenv("KEEPER_PRIVATE_KEY", "").strip()
+    if keeper_enabled:
+        if not keeper_pk:
+            raise RuntimeError("KEEPER_ENABLED=true requires KEEPER_PRIVATE_KEY (separate from AGENT_PRIVATE_KEY).")
+        if keeper_pk.lower().lstrip("0x") == pk.lower().lstrip("0x"):
+            raise RuntimeError("KEEPER_PRIVATE_KEY must NOT be the same as AGENT_PRIVATE_KEY.")
 
     origins_raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
     allowed_origins = [o.strip().rstrip("/") for o in origins_raw.split(",") if o.strip()]
@@ -96,11 +106,11 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     return Settings(
         fuji_rpc_url=os.getenv(
-            "FUJI_RPC_URL", "https://api.avax-test.network/ext/bc/C/rpc"
+            "FUJI_RPC_URL", "https://avalanche-fuji-c-chain-rpc.publicnode.com"
         ).strip(),
         agent_private_key=pk,
         groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
-        groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip(),
+        groq_model=os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL,
         pinata_jwt=os.getenv("PINATA_JWT", "").strip(),
         ipfs_gateway=os.getenv("IPFS_GATEWAY", "https://gateway.pinata.cloud/ipfs").rstrip("/"),
         local_storage_dir=local_dir,
@@ -113,4 +123,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         contract_address=contract_address,
         deploy_block=int(dep.get("deployBlock") or 0),
         chain_id=chain_id,
+        keeper_enabled=keeper_enabled,
+        keeper_private_key=keeper_pk,
+        keeper_interval_seconds=max(10, int(os.getenv("KEEPER_INTERVAL_SECONDS", "60"))),
     )

@@ -20,7 +20,7 @@ class FakeApiChain:
         self._on_chain_agent = on_chain_agent
         self.contract_address = "0xContract"
         self.anchors: dict[str, str] = {}
-        self.milestone_status = 3
+        self.milestone_status = 4
         self.ai_brief_attached = False
         self.spec_cid = ""
         self.deliv_cid = ""
@@ -151,8 +151,11 @@ def test_health_prepare_verify_and_analyze_guards(tmp_path: Path) -> None:
             "agentAddress": "0xAgent",
             "agentIsAuthorized": True,
             "storage": "local",
+            "provider": "Groq",
+            "model": "mock",
             "groqMode": "mock",
             "groqModel": "mock",
+            "keeperEnabled": False,
         }
 
         # Prepare via JSON
@@ -199,7 +202,7 @@ def test_health_prepare_verify_and_analyze_guards(tmp_path: Path) -> None:
         r1 = client.post("/disputes/1/0/analyze")
         assert r1.status_code == 409
 
-        chain.milestone_status = 3
+        chain.milestone_status = 4
         chain.ai_brief_attached = True
         r2 = client.post("/disputes/1/0/analyze")
         assert r2.status_code == 409
