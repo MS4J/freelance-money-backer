@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -83,8 +84,9 @@ def _assert_text_bytes(raw: bytes, max_bytes: int) -> bytes:
 
 
 def create_app(container_override: AgentContainer | None = None) -> FastAPI:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    is_vercel = bool(os.getenv("VERCEL"))
+
+    def _build_and_validate() -> AgentContainer:
         if container_override is not None:
             container = container_override
         else:
@@ -112,7 +114,7 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                     chain_id=settings.chain_id,
                     interval_seconds=settings.keeper_interval_seconds,
                 )
-                if settings.keeper_enabled
+                if settings.keeper_enabled and not is_vercel
                 else None
             )
             container = AgentContainer(
@@ -139,7 +141,10 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             )
         container.agent_authorized = True
 
-        active_model = container.settings.groq_model if container.groq.is_live else "mock"
+        if container.groq.is_live:
+            container.groq.verify_model_available(allow_fallback=is_vercel)
+
+        active_model = container.groq.model if container.groq.is_live else "mock"
         logger.info(
             "Freelance Money Backer AI agent starting | provider=Groq model=%s mode=%s contract=%s keeper=%s",
             active_model,
@@ -148,9 +153,6 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
             bool(container.keeper),
         )
 
-        if container.groq.is_live:
-            container.groq.verify_model_available()
-
         bal = container.chain.get_balance_wei()
         if bal < LOW_BALANCE_WEI:
             logger.warning(
@@ -158,14 +160,29 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
                 container.chain.agent_address,
                 bal,
             )
-        if container.keeper is not None:
-            container.keeper.start()
-        app.state.container = container
+        return container
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.startup_error = None
+        app.state.container = None
+        try:
+            container = _build_and_validate()
+            if container.keeper is not None:
+                container.keeper.start()
+            app.state.container = container
+        except Exception as exc:
+            if is_vercel and container_override is None:
+                logger.exception("Vercel agent startup error: %s", exc)
+                app.state.startup_error = str(exc)
+            else:
+                raise
         try:
             yield
         finally:
-            if container.keeper is not None:
-                await container.keeper.stop()
+            c = getattr(app.state, "container", None)
+            if c is not None and c.keeper is not None:
+                await c.keeper.stop()
 
     app = FastAPI(
         title="Freelance Money Backer — AI Advisory Agent",
@@ -208,7 +225,19 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
         return await call_next(request)
 
     def get_c(request: Request) -> AgentContainer:
-        return request.app.state.container
+        c = getattr(request.app.state, "container", None)
+        if c is not None:
+            return c
+        err = getattr(request.app.state, "startup_error", None)
+        if err:
+            raise HTTPException(status_code=503, detail=f"Agent startup error: {err}")
+        try:
+            c = _build_and_validate()
+            request.app.state.container = c
+            return c
+        except Exception as exc:
+            request.app.state.startup_error = str(exc)
+            raise HTTPException(status_code=503, detail=f"Agent startup error: {exc}") from exc
 
     @app.get("/")
     def root() -> dict[str, str]:
@@ -221,7 +250,7 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
         c = get_c(request)
-        actual_model = c.settings.groq_model if c.groq.is_live else "mock"
+        actual_model = c.groq.model if c.groq.is_live else "mock"
         return HealthResponse(
             ok=True,
             chainId=c.settings.chain_id,

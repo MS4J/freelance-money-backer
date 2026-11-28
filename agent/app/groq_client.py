@@ -141,11 +141,24 @@ class GroqAnalyzerClient:
         self.is_live = bool(api_key)
         self._client = Groq(api_key=api_key) if api_key else None
 
-    def verify_model_available(self) -> list[str]:
+    def verify_model_available(self, allow_fallback: bool = False) -> list[str]:
         if not self.is_live or self._client is None:
             return []
         available = sorted(m.id for m in self._client.models.list().data)
         if self.model not in available:
+            if allow_fallback:
+                skip_tokens = ("whisper", "orpheus", "guard", "tts", "safeguard")
+                chat_candidates = [
+                    m for m in available if not any(tok in m.lower() for tok in skip_tokens)
+                ]
+                if chat_candidates:
+                    logger.warning(
+                        "Configured Groq model '%s' unavailable; falling back to '%s'",
+                        self.model,
+                        chat_candidates[0],
+                    )
+                    self.model = chat_candidates[0]
+                    return available
             raise RuntimeError(
                 f"Groq model '{self.model}' is not available to this API key. "
                 f"Available models: {', '.join(available)}"
