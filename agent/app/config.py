@@ -104,10 +104,14 @@ def load_settings(env_file: Path | None = None) -> Settings:
     local_dir = _resolve_path(os.getenv("LOCAL_STORAGE_DIR", ".local_store"), agent_dir)
     local_dir.mkdir(parents=True, exist_ok=True)
 
+    raw_rpc = os.getenv(
+        "FUJI_RPC_URL", "https://avalanche-fuji-c-chain-rpc.publicnode.com"
+    ).strip()
+    if not raw_rpc or raw_rpc == "https://api.avax-test.network/ext/bc/C/rpc":
+        raw_rpc = "https://avalanche-fuji-c-chain-rpc.publicnode.com"
+
     return Settings(
-        fuji_rpc_url=os.getenv(
-            "FUJI_RPC_URL", "https://avalanche-fuji-c-chain-rpc.publicnode.com"
-        ).strip(),
+        fuji_rpc_url=raw_rpc,
         agent_private_key=pk,
         groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
         groq_model=os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL,
