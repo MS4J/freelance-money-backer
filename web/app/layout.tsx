@@ -1,13 +1,40 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Anton, DM_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/ToastProvider";
 import { WalletProvider } from "@/components/WalletProvider";
 import { Navbar } from "@/components/Navbar";
 
+const anton = Anton({
+  subsets: ["latin"],
+  weight: ["400"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const dmMono = DM_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "MilestoneEscrow | Avalanche Fuji Freelance Escrow",
+  title: "MilestoneEscrow | Avalanche Fuji Escrow & Audit Terminal",
   description:
-    "Milestone-based freelance escrow on Avalanche Fuji with Merkle tamper detection and 2-of-3 human arbitration.",
+    "Milestone-based freelance escrow on Avalanche Fuji with line-level Merkle tamper detection, advisory Groq AI, and 2-of-3 human arbitration.",
+};
+
+export const viewport: Viewport = {
+  colorScheme: "dark",
+  themeColor: "#131313",
 };
 
 export default function RootLayout({
@@ -16,18 +43,36 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <html
+      lang="en"
+      className={`${anton.variable} ${dmMono.variable} ${spaceGrotesk.variable}`}
+    >
+      <head>
+        <meta name="color-scheme" content="dark" />
+      </head>
+      <body
+        suppressHydrationWarning
+        className="neo-shell min-h-screen font-sans antialiased"
+      >
         <ToastProvider>
           <WalletProvider>
-            <div className="flex min-h-screen flex-col">
+            <div className="min-h-screen lg:grid lg:grid-cols-[290px_1fr]">
               <Navbar />
-              <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-                {children}
-              </main>
-              <footer className="border-t border-slate-200 bg-white px-4 py-4 text-center text-xs text-slate-600">
-                Avalanche Fuji Testnet (chainId 43113) only · Native AVAX amounts (USD labels are approximate testnet stand-ins) · AI agent is strictly advisory.
-              </footer>
+              <div className="neo-content-canvas flex min-h-screen flex-col">
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  className="mx-auto w-full max-w-5xl flex-1 px-5 py-7 md:px-10 md:py-9"
+                >
+                  {children}
+                </main>
+                <footer className="border-t border-[var(--border-ink)] px-5 py-4 font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--muted-on-dark)] md:px-10">
+                  <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+                    <span>AVALANCHE FUJI TESTNET // CHAIN 43113</span>
+                    <span>NATIVE AVAX · AI AGENT STRICTLY ADVISORY</span>
+                  </div>
+                </footer>
+              </div>
             </div>
           </WalletProvider>
         </ToastProvider>

@@ -38,6 +38,7 @@ export function VotePanel({
     ? arbitrators.findIndex((a) => a.toLowerCase() === account.toLowerCase())
     : -1;
   const myVote = myIdx >= 0 ? votes[myIdx] : 0;
+  const votesCast = votes.filter((v) => v !== 0).length;
 
   async function cast(outcome: 1 | 2 | 3) {
     setSubmitting(true);
@@ -49,54 +50,70 @@ export function VotePanel({
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="neo-ink-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-bold text-slate-900">
-          Human Arbitration Panel (Milestone #{milestoneIndex + 1})
-        </h3>
-        <span className="rounded bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800">
-          Round {round || 1} of 2
+        <div>
+          <p className="neo-eyebrow">◆ 2-OF-3 HUMAN TRIBUNAL // BINDING</p>
+          <h3 className="font-display mt-1 text-2xl leading-none text-[var(--paper)]">
+            Human Arbitration Panel — Milestone #{milestoneIndex + 1}
+          </h3>
+        </div>
+        <span className="border-2 border-[var(--paper)] bg-[var(--ink)] px-2.5 py-1 font-mono text-xs font-bold uppercase text-[var(--paper)]">
+          {votesCast}/3 VOTES · ROUND {round || 1} OF 2
         </span>
       </div>
 
-      <p className="mt-1 text-xs text-slate-600">
+      <p className="mt-2 text-xs text-[var(--muted-on-dark)]">
         2-of-3 matching votes settle immediately. If all 3 arbitrators vote differently in Round 1,
         votes clear for one re-vote round; a second 3-way split or missed deadline splits 50/50.
       </p>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        {arbitrators.map((arb, idx) => (
-          <div key={arb} className="rounded-md border border-slate-200 p-2.5 text-xs">
-            <p className="font-mono text-slate-700">
-              Arbitrator {idx + 1}: {shortAddr(arb)}
-              {idx === myIdx ? " (You)" : ""}
-            </p>
-            <p className="mt-1 font-semibold text-slate-900">
-              Vote: {OUTCOME_LABELS[votes[idx] ?? 0]}
-            </p>
-          </div>
-        ))}
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        {arbitrators.map((arb, idx) => {
+          const v = votes[idx] ?? 0;
+          const voted = v !== 0;
+          return (
+            <div
+              key={arb}
+              className={`border-2 p-3 text-xs ${
+                voted
+                  ? "border-[var(--verified)] bg-[var(--verified-bg)]"
+                  : "border-[var(--border-bright)] bg-[var(--ink)]"
+              }`}
+            >
+              <p className="font-mono text-[11px] text-[var(--muted-on-dark)]">
+                <span className="text-[var(--gold)]">0{idx + 1} ◆</span> {shortAddr(arb)}
+                {idx === myIdx ? " (YOU)" : ""}
+              </p>
+              <p className="font-display mt-1.5 text-xl leading-none text-[var(--paper)]">
+                {OUTCOME_LABELS[v]}
+              </p>
+            </div>
+          );
+        })}
       </div>
 
-      <div className="mt-3 text-xs text-slate-600">
-        Voting opens: {new Date(votingOpensAt * 1000).toLocaleString()} · Voting deadline:{" "}
+      <div className="mt-3 font-mono text-[11px] text-[var(--muted-on-dark)]">
+        Opens: {new Date(votingOpensAt * 1000).toLocaleString()} · Deadline:{" "}
         {new Date(votingDeadline * 1000).toLocaleString()} (
-        {nowSec < votingOpensAt
-          ? "not open yet"
-          : nowSec <= votingDeadline
-          ? "open now"
-          : "deadline passed"}
+        <span className="text-[var(--paper)]">
+          {nowSec < votingOpensAt
+            ? "not open yet"
+            : nowSec <= votingDeadline
+            ? "open now"
+            : "deadline passed"}
+        </span>
         )
       </div>
 
       {outcomeExecuted ? (
-        <p className="mt-3 rounded-md bg-emerald-50 p-2.5 text-xs font-semibold text-emerald-900">
-          Ruling executed: {OUTCOME_LABELS[finalOutcome]}
+        <p className="mt-3 border-l-4 border-[var(--verified)] bg-[var(--verified-bg)] p-2.5 font-mono text-xs font-bold uppercase text-[var(--verified-text)]">
+          ✓ RULING EXECUTED: {OUTCOME_LABELS[finalOutcome]}
         </p>
       ) : myIdx >= 0 ? (
         <div className="mt-3">
           {myVote !== 0 ? (
-            <p className="text-xs font-medium text-slate-700">
+            <p className="font-mono text-xs text-[var(--paper)]">
               You voted <strong>{OUTCOME_LABELS[myVote]}</strong> in Round {round}.
             </p>
           ) : canVote ? (
@@ -105,7 +122,7 @@ export function VotePanel({
                 type="button"
                 disabled={submitting}
                 onClick={() => void cast(1)}
-                className="min-h-10 rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                className="neo-btn-verified min-h-10 px-3.5 py-2 text-xs disabled:opacity-60"
               >
                 Vote Release (100% Freelancer)
               </button>
@@ -113,7 +130,7 @@ export function VotePanel({
                 type="button"
                 disabled={submitting}
                 onClick={() => void cast(2)}
-                className="min-h-10 rounded-md bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                className="neo-btn-red min-h-10 px-3.5 py-2 text-xs disabled:opacity-60"
               >
                 Vote Refund (100% Client)
               </button>
@@ -121,13 +138,13 @@ export function VotePanel({
                 type="button"
                 disabled={submitting}
                 onClick={() => void cast(3)}
-                className="min-h-10 rounded-md bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+                className="neo-btn-warning min-h-10 px-3.5 py-2 text-xs disabled:opacity-60"
               >
                 Vote Split (50/50)
               </button>
             </div>
           ) : (
-            <p className="text-xs text-slate-600">
+            <p className="font-mono text-xs text-[var(--muted-on-dark)]">
               Voting is currently closed (check voting window or network).
             </p>
           )}

@@ -15,112 +15,151 @@ export default function HomePage() {
   }, []);
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-900">
-            Avalanche Fuji Testnet · chainId {FUJI_CHAIN_ID}
-          </span>
+    <div className="space-y-8">
+      {/* Top Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-ink)] pb-3 font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--muted-on-dark)]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[var(--paper)]">◆ AVALANCHE FUJI // {FUJI_CHAIN_ID}</span>
           {health ? (
-            <>
-              <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-900">
-                AI Agent: {health.groqMode} ({health.groqModel ?? "groq"})
-              </span>
-              {health.storage === "local" && (
-                <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-900">
-                  Stored locally, not on IPFS
-                </span>
-              )}
-            </>
+            <span className="border border-[var(--verified)] bg-[var(--verified-bg)] px-2 py-0.5 text-[var(--verified-text)]">
+              AI AGENT: {health.groqMode} ({health.groqModel ?? "groq"})
+            </span>
           ) : (
-            <span className="rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700">
-              AI Agent offline (browser-only Fuji verification still works)
+            <span className="border border-[var(--border-bright)] px-2 py-0.5 text-[var(--muted-on-dark)]">
+              AI AGENT OFFLINE · BROWSER /VERIFY LIVE
+            </span>
+          )}
+          {health?.storage === "local" && (
+            <span className="border border-[var(--warning)] bg-[var(--warning-bg)] px-2 py-0.5 text-[var(--warning-text)]">
+              STORED LOCALLY, NOT ON IPFS
             </span>
           )}
         </div>
+        <span>NATIVE AVAX ESCROW</span>
+      </div>
 
-        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">
-          Milestone-Based Freelance Escrow with Verifiable Evidence
+      {/* Signature Tilted Paper-Cream Hero Dossier Card */}
+      <section className="neo-paper-card p-6 md:p-10 md:-rotate-[0.6deg]">
+        <p className="neo-eyebrow">WELCOME TO THE AUDIT TERMINAL</p>
+
+        <h1 className="font-display mt-3 text-5xl leading-[0.9] text-[var(--ink)] sm:text-6xl md:text-7xl">
+          MILESTONE{" "}
+          <em className="not-italic text-[var(--gold-paper)]">ESCROW</em>
         </h1>
-        <p className="mt-3 max-w-3xl text-base text-slate-700">
-          A client and a freelancer lock native AVAX across 3 ordered milestones, anchor line-level
-          Merkle roots for every spec, deliverable, and claim on-chain, and resolve disputes through
-          a 2-of-3 human arbitrator panel. The Groq AI agent only advises — it can never move funds.
+
+        <div className="neo-title-rule my-5" aria-hidden="true" />
+
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--muted-on-paper)] md:text-base">
+          Lock native AVAX across 3 ordered milestones on Avalanche Fuji, anchor write-once
+          line-level Merkle roots for every spec and deliverable, and settle disputes through a{" "}
+          <strong className="text-[var(--ink)]">2-of-3 human tribunal</strong>. The Groq AI agent
+          is strictly advisory — it can never move funds or cast votes.
         </p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        <p className="mt-6 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--ink)]">
+          MAKE YOUR MOVE
+        </p>
+
+        <div className="mt-3 space-y-2.5">
           {!account && (
             <button
               type="button"
               onClick={() => connect()}
               disabled={isConnecting}
-              className="min-h-11 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+              className="neo-action-bar text-left disabled:opacity-60"
             >
-              {isConnecting ? "Connecting..." : "Connect MetaMask"}
+              <span className="font-mono text-xs text-[var(--muted-on-dark)]">00</span>
+              <span className="neo-diamond text-xs text-[var(--gold)]" aria-hidden="true">◆</span>
+              <span>{isConnecting ? "Connecting MetaMask..." : "Connect MetaMask Signer"}</span>
+              <span className="font-mono text-base">↗</span>
             </button>
           )}
-          <Link
-            href="/escrows"
-            className="min-h-11 inline-flex items-center rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            My Escrows
+
+          <Link href="/new" className="neo-action-bar">
+            <span className="font-mono text-xs text-[var(--muted-on-dark)]">01</span>
+            <span className="neo-diamond text-xs text-[var(--gold)]" aria-hidden="true">◆</span>
+            <span>Commit New Escrow</span>
+            <span className="font-mono text-base">↗</span>
           </Link>
-          <Link
-            href="/new"
-            className="min-h-11 inline-flex items-center rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-          >
-            Create Escrow
+
+          <Link href="/escrow/4" className="neo-action-bar">
+            <span className="font-mono text-xs text-[var(--muted-on-dark)]">02</span>
+            <span className="neo-diamond text-xs text-[var(--gold)]" aria-hidden="true">◆</span>
+            <span>Inspect Escrow #4 · Live Dispute &amp; Groq AI</span>
+            <span className="font-mono text-base">↗</span>
           </Link>
-          <Link
-            href="/verify"
-            className="min-h-11 inline-flex items-center rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-          >
-            Verify Record (No Agent)
+
+          <Link href="/escrow/3" className="neo-action-bar">
+            <span className="font-mono text-xs text-[var(--muted-on-dark)]">03</span>
+            <span className="neo-diamond text-xs text-[var(--gold)]" aria-hidden="true">◆</span>
+            <span>Inspect Escrow #3 · Completed Happy Path</span>
+            <span className="font-mono text-base">↗</span>
+          </Link>
+
+          <Link href="/verify" className="neo-action-bar">
+            <span className="font-mono text-xs text-[var(--muted-on-dark)]">04</span>
+            <span className="neo-diamond text-xs text-[var(--gold)]" aria-hidden="true">◆</span>
+            <span>Verify Merkle Record (No Agent Needed)</span>
+            <span className="font-mono text-base">↗</span>
           </Link>
         </div>
 
-        <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-          <span className="font-semibold">Contract address: </span>
-          {CONTRACT_ADDRESS ? (
-            <>
-              <code className="font-mono">{CONTRACT_ADDRESS}</code>{" "}
-              <a
-                href={explorerAddressUrl(CONTRACT_ADDRESS)}
-                target="_blank"
-                rel="noreferrer"
-                className="ml-2 font-semibold text-blue-700 underline"
-              >
-                View on Fuji Explorer
-              </a>
-            </>
-          ) : (
-            <span className="font-medium text-amber-800">
-              Not deployed yet — set NEXT_PUBLIC_CONTRACT_ADDRESS or run `npm run sync-shared` after deploying Phase 1.
-            </span>
-          )}
+        {/* Contract Address Footer inside Paper Card */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t-2 border-[var(--ink)]/20 pt-4 font-mono text-[11px] text-[var(--muted-on-paper)]">
+          <div className="break-all">
+            <span className="font-bold text-[var(--ink)]">CONTRACT: </span>
+            {CONTRACT_ADDRESS ? (
+              <>
+                <code className="text-[var(--ink)]">{CONTRACT_ADDRESS}</code>{" "}
+                <a
+                  href={explorerAddressUrl(CONTRACT_ADDRESS)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-1 font-bold text-[var(--gold-paper)] underline"
+                >
+                  SNOWTRACE ↗
+                </a>
+              </>
+            ) : (
+              <span>Not deployed yet — set NEXT_PUBLIC_CONTRACT_ADDRESS</span>
+            )}
+          </div>
+          <span className="uppercase tracking-[0.12em]">FUJI · 43113</span>
         </div>
       </section>
 
+      {/* 3 Dark Ink Architecture Blocks */}
       <section className="grid gap-4 md:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-slate-900">1. Ordered 3-Milestone Escrow</h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Client creates &amp; funds exact AVAX after freelancer acceptance. Approved milestones pay
+        <div className="neo-ink-card p-5">
+          <p className="neo-eyebrow">01 ◆ SETTLEMENT</p>
+          <h2 className="font-display mt-2 text-2xl leading-tight text-[var(--paper)]">
+            3-Milestone Escrow
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--muted-on-dark)]">
+            Client funds exact AVAX after freelancer acceptance. Approved milestones pay
             immediately; review-timeout and missed-deadline protections prevent ghosting.
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-slate-900">2. Line-Level Merkle Proofs</h2>
-          <p className="mt-1 text-xs text-slate-600">
+
+        <div className="neo-ink-card p-5">
+          <p className="neo-eyebrow">02 ◆ TAMPER PROOFING</p>
+          <h2 className="font-display mt-2 text-2xl leading-tight text-[var(--paper)]">
+            Line-Level Merkle
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--muted-on-dark)]">
             Every record is hashed line-by-line into a write-once 32-byte root on-chain. Any edited,
             added, removed, or reordered line is flagged by exact 1-based line number.
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-slate-900">3. 2-of-3 Human Arbitration</h2>
-          <p className="mt-1 text-xs text-slate-600">
-            AI analyzes only tamper-verified documents and outputs a strictly advisory brief. Three
-            human arbitrators settle by 2-of-3 vote, with one re-vote round and 50/50 fallback.
+
+        <div className="neo-ink-card p-5">
+          <p className="neo-eyebrow">03 ◆ GOVERNANCE</p>
+          <h2 className="font-display mt-2 text-2xl leading-tight text-[var(--paper)]">
+            2-of-3 Human Tribunal
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--muted-on-dark)]">
+            AI analyzes only tamper-verified records and publishes a strictly advisory brief. Three
+            human arbitrators settle by 2-of-3 vote, with 1 re-vote round and 50/50 fallback.
           </p>
         </div>
       </section>

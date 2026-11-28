@@ -152,26 +152,27 @@ export default function NewEscrowPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Create Milestone Escrow (Client)</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="neo-eyebrow">03 ◆ CLIENT CONTRACT BUILDER</p>
+        <h1 className="font-display mt-2 text-5xl leading-none text-[var(--paper)]">
+          CREATE <em className="not-italic text-[var(--gold)]">ESCROW</em>
+        </h1>
+        <div className="neo-title-rule mt-3" aria-hidden="true" />
+        <p className="mt-3 max-w-2xl text-sm text-[var(--muted-on-dark)]">
           Your specification is hashed line-by-line and anchored on-chain. The freelancer implicitly
           accepts the 3 arbitrators when they call Accept.
         </p>
       </div>
 
-      <form
-        ref={formRef}
-        onSubmit={handleSubmit}
-        noValidate
-        className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-      >
+      <form ref={formRef} onSubmit={handleSubmit} noValidate className="neo-ink-card space-y-6 p-6">
         <fieldset className="space-y-4">
-          <legend className="text-base font-bold text-slate-900">Parties &amp; Arbitrators</legend>
+          <legend className="font-display text-2xl text-[var(--paper)]">
+            01 ◆ Parties &amp; Arbitrators
+          </legend>
 
           <div>
-            <label htmlFor="freelancer-addr" className="block text-sm font-medium text-slate-800">
+            <label htmlFor="freelancer-addr" className="block font-mono text-xs uppercase text-[var(--paper)]">
               Freelancer Wallet Address <span aria-hidden="true">*</span>
             </label>
             <input
@@ -188,10 +189,10 @@ export default function NewEscrowPage() {
               aria-invalid={showError("freelancer")}
               aria-describedby={showError("freelancer") ? "freelancer-err" : undefined}
               placeholder="0x..."
-              className="mt-1 w-full min-h-11 rounded-md border border-slate-400 px-3 py-2 font-mono text-sm"
+              className="neo-input mt-1.5 min-h-11 w-full px-3 py-2 font-mono text-sm"
             />
             {showError("freelancer") && (
-              <p id="freelancer-err" role="alert" className="mt-1 text-xs font-medium text-red-700">
+              <p id="freelancer-err" role="alert" className="mt-1 font-mono text-xs text-[var(--red)]">
                 {errors.freelancer}
               </p>
             )}
@@ -204,7 +205,7 @@ export default function NewEscrowPage() {
               { id: "arb-3", label: "Arbitrator 3", val: arb3, set: setArb3 },
             ].map((item) => (
               <div key={item.id}>
-                <label htmlFor={item.id} className="block text-xs font-medium text-slate-800">
+                <label htmlFor={item.id} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
                   {item.label} <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -221,28 +222,28 @@ export default function NewEscrowPage() {
                   aria-invalid={showError("arbitrators")}
                   aria-describedby="arb-help"
                   placeholder="0x..."
-                  className="mt-1 w-full min-h-11 rounded-md border border-slate-400 px-2.5 py-2 font-mono text-xs"
+                  className="neo-input mt-1 min-h-11 w-full px-2.5 py-2 font-mono text-xs"
                 />
               </div>
             ))}
           </div>
-          <p id="arb-help" className="text-xs text-slate-600">
+          <p id="arb-help" className="font-mono text-xs text-[var(--muted-on-dark)]">
             Must be 3 distinct wallets, none equal to the client or freelancer.
           </p>
           {showError("arbitrators") && (
-            <p role="alert" className="text-xs font-medium text-red-700">
+            <p role="alert" className="font-mono text-xs text-[var(--red)]">
               {errors.arbitrators}
             </p>
           )}
         </fieldset>
 
-        <fieldset className="space-y-4 border-t border-slate-200 pt-5">
-          <legend className="text-base font-bold text-slate-900">
-            3 Milestones (strictly increasing deadlines)
+        <fieldset className="space-y-4 border-t-2 border-[var(--border-ink)] pt-5">
+          <legend className="font-display text-2xl text-[var(--paper)]">
+            02 ◆ 3 Milestones (Strictly Increasing Deadlines)
           </legend>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-medium text-slate-600">Testnet amount presets:</span>
+            <span className="font-mono uppercase text-[var(--muted-on-dark)]">Testnet presets:</span>
             {[
               { label: "0.01 AVAX (50x runs on 0.5 AVAX)", vals: ["0.002", "0.004", "0.004"] as [string, string, string] },
               { label: "0.05 AVAX (Default)", vals: ["0.01", "0.02", "0.02"] as [string, string, string] },
@@ -252,7 +253,7 @@ export default function NewEscrowPage() {
                 key={p.label}
                 type="button"
                 onClick={() => setAmounts(p.vals)}
-                className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                className="neo-btn-ink px-2.5 py-1 text-[10px]"
               >
                 {p.label}
               </button>
@@ -260,9 +261,9 @@ export default function NewEscrowPage() {
           </div>
 
           {[0, 1, 2].map((i) => (
-            <div key={i} className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
+            <div key={i} className="neo-ink-card-elevated grid gap-3 p-3.5 md:grid-cols-3">
               <div>
-                <label htmlFor={`m-title-${i}`} className="block text-xs font-medium text-slate-700">
+                <label htmlFor={`m-title-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
                   Milestone {i + 1} Label
                 </label>
                 <input
@@ -275,11 +276,11 @@ export default function NewEscrowPage() {
                     next[i] = e.target.value;
                     setTitles(next);
                   }}
-                  className="mt-1 w-full min-h-10 rounded-md border border-slate-400 bg-white px-2.5 py-1.5 text-sm"
+                  className="neo-input mt-1 min-h-10 w-full px-2.5 py-1.5 text-sm"
                 />
               </div>
               <div>
-                <label htmlFor={`m-amt-${i}`} className="block text-xs font-medium text-slate-700">
+                <label htmlFor={`m-amt-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
                   Amount (AVAX) <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -296,11 +297,11 @@ export default function NewEscrowPage() {
                   }}
                   onBlur={() => setTouched((p) => ({ ...p, amounts: true }))}
                   aria-invalid={showError("amounts")}
-                  className="mt-1 w-full min-h-10 rounded-md border border-slate-400 bg-white px-2.5 py-1.5 text-sm"
+                  className="neo-input mt-1 min-h-10 w-full px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
               <div>
-                <label htmlFor={`m-dl-${i}`} className="block text-xs font-medium text-slate-700">
+                <label htmlFor={`m-dl-${i}`} className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
                   Deadline (UTC/local) <span aria-hidden="true">*</span>
                 </label>
                 <input
@@ -316,31 +317,36 @@ export default function NewEscrowPage() {
                   }}
                   onBlur={() => setTouched((p) => ({ ...p, deadlines: true }))}
                   aria-invalid={showError("deadlines")}
-                  className="mt-1 w-full min-h-10 rounded-md border border-slate-400 bg-white px-2.5 py-1.5 text-sm"
+                  className="neo-input mt-1 min-h-10 w-full px-2.5 py-1.5 text-sm"
                 />
               </div>
             </div>
           ))}
-          <p className="text-xs text-slate-700">
-            Total escrow lock on deposit: <strong>{amounts.reduce((s, x) => s + (Number(x) || 0), 0).toFixed(4)} AVAX</strong>{" "}
+          <p className="font-mono text-xs text-[var(--muted-on-dark)]">
+            Total escrow lock on deposit:{" "}
+            <strong className="text-[var(--paper)]">
+              {amounts.reduce((s, x) => s + (Number(x) || 0), 0).toFixed(4)} AVAX
+            </strong>{" "}
             ({formatApproxUsd(totalApproxWei)})
           </p>
           {showError("amounts") && (
-            <p role="alert" className="text-xs font-medium text-red-700">
+            <p role="alert" className="font-mono text-xs text-[var(--red)]">
               {errors.amounts}
             </p>
           )}
           {showError("deadlines") && (
-            <p role="alert" className="text-xs font-medium text-red-700">
+            <p role="alert" className="font-mono text-xs text-[var(--red)]">
               {errors.deadlines}
             </p>
           )}
         </fieldset>
 
-        <fieldset className="space-y-3 border-t border-slate-200 pt-5">
-          <legend className="text-base font-bold text-slate-900">Specification Document</legend>
+        <fieldset className="space-y-3 border-t-2 border-[var(--border-ink)] pt-5">
+          <legend className="font-display text-2xl text-[var(--paper)]">
+            03 ◆ Specification Document
+          </legend>
           <div>
-            <label htmlFor="spec-file" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="spec-file" className="block font-mono text-[11px] uppercase text-[var(--muted-on-dark)]">
               Upload UTF-8 spec (.md / .txt, max 1 MB) or paste below
             </label>
             <input
@@ -349,11 +355,11 @@ export default function NewEscrowPage() {
               type="file"
               accept=".txt,.md,.json,.jsonl,text/plain,text/markdown"
               onChange={(e) => void handleFileUpload(e)}
-              className="mt-1 block text-xs text-slate-700"
+              className="mt-1.5 block font-mono text-xs text-[var(--muted-on-dark)]"
             />
           </div>
           <div>
-            <label htmlFor="spec-text" className="block text-sm font-medium text-slate-800">
+            <label htmlFor="spec-text" className="block font-mono text-xs uppercase text-[var(--paper)]">
               Acceptance Criteria &amp; Scope <span aria-hidden="true">*</span>
             </label>
             <textarea
@@ -367,10 +373,10 @@ export default function NewEscrowPage() {
               aria-invalid={showError("spec")}
               aria-describedby={showError("spec") ? "spec-err" : undefined}
               placeholder="- Criterion 1: Responsive dashboard deployed&#10;- Criterion 2: Unit tests passing"
-              className="mt-1 w-full rounded-md border border-slate-400 p-3 font-mono text-sm"
+              className="neo-input mt-1.5 w-full p-3 font-mono text-sm"
             />
             {showError("spec") && (
-              <p id="spec-err" role="alert" className="mt-1 text-xs font-medium text-red-700">
+              <p id="spec-err" role="alert" className="mt-1 font-mono text-xs text-[var(--red)]">
                 {errors.spec}
               </p>
             )}
@@ -378,7 +384,7 @@ export default function NewEscrowPage() {
         </fieldset>
 
         {submitError && (
-          <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+          <p role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]">
             {submitError}
           </p>
         )}
@@ -387,9 +393,9 @@ export default function NewEscrowPage() {
           <button
             type="submit"
             disabled={submitting || isWrongNetwork}
-            className="min-h-11 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            className="neo-btn-gold min-h-11 px-6 py-2.5 text-xs disabled:opacity-60"
           >
-            {submitting ? "Preparing Spec & Creating..." : "Prepare Root & Create Escrow"}
+            {submitting ? "Preparing Spec & Creating..." : "Prepare Root & Create Escrow ↗"}
           </button>
         </div>
       </form>

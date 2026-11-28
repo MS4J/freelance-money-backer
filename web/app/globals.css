@@ -1,7 +1,400 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-sans), "Space Grotesk", Arial, sans-serif;
+  --font-display: var(--font-display), "Anton", Impact, sans-serif;
+  --font-mono: var(--font-mono), "DM Mono", ui-monospace, monospace;
+}
+
+/*
+ * Option B — Dark Ink Neo-Brutalist Editorial (Vault Gold Edition)
+ * Ink Black (#131313) canvas · Vault Gold (#E5A91A) rail & cuts · Warm Paper Cream (#F1EEE5) focal blocks
+ * Crimson (#DC2626) reserved strictly for tamper alerts, errors & disputes
+ */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
+
+  --gold: #e5a91a;
+  --gold-dark: #c9910e;
+  --gold-paper: #9a6d05;
+
+  --red: #dc2626;
+  --red-dark: #b91c1c;
+  --ink: #131313;
+  --ink-surface: #1b1b1b;
+  --ink-elevated: #232220;
+  --ink-input: #0e0e0e;
+  --paper: #f1eee5;
+  --paper-stone: #e4e0d5;
+  --paper-hover: #d6d1c4;
+
+  --border-ink: #32302c;
+  --border-bright: #504c45;
+
+  --text-on-dark: #f1eee5;
+  --muted-on-dark: #9c978d;
+  --text-on-paper: #131313;
+  --muted-on-paper: #5a564e;
+
+  --verified: #1db974;
+  --verified-dark: #158f59;
+  --verified-bg: rgba(29, 185, 116, 0.12);
+  --verified-text: #86efbd;
+
+  --warning: #eab308;
+  --warning-dark: #b88a05;
+  --warning-bg: rgba(234, 179, 8, 0.12);
+  --warning-text: #fde047;
+
+  --danger-bg: rgba(220, 38, 38, 0.15);
+  --danger-text: #ffb3bc;
+
+  --scrollbar-track: #131313;
+  --scrollbar-thumb: #3c3934;
+
+  accent-color: var(--gold);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+}
+
+html,
+body {
+  background-color: var(--ink);
+  color: var(--text-on-dark);
+  font-family: var(--font-sans), "Space Grotesk", Arial, sans-serif;
+}
+
+/* Main dark ink content canvas with halftone dot matrix */
+.neo-content-canvas {
+  background-color: var(--ink);
+  background-image: radial-gradient(rgba(241, 238, 229, 0.085) 1px, transparent 1px);
+  background-size: 7px 7px;
+}
+
+/* Signature Vault Gold navigation rail with masked white halftone overlay */
+.neo-rail {
+  background-color: var(--gold);
+  color: var(--ink);
+  position: relative;
+}
+
+.neo-rail::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(#ffffff 1px, transparent 1px);
+  background-size: 7px 7px;
+  opacity: 0.2;
+  pointer-events: none;
+  mask-image: linear-gradient(145deg, #000 0%, transparent 70%);
+}
+
+/* Editorial Display Typography */
+.font-display {
+  font-family: var(--font-display), "Anton", Impact, sans-serif;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+}
+
+.neo-eyebrow {
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.neo-paper-card .neo-eyebrow {
+  color: var(--gold-paper);
+}
+
+/* Slanted Vault Gold comic-editorial divider rule */
+.neo-title-rule {
+  background: var(--gold);
+  width: min(360px, 72%);
+  height: 9px;
+  clip-path: polygon(0 0, 100% 0, 94% 100%, 6% 100%);
+}
+
+/* Cream paper focal card with hard Vault Gold offset shadow */
+.neo-paper-card {
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(19, 19, 19, 0.07) 1px, transparent 1px);
+  background-size: 6px 6px;
+  color: var(--text-on-paper);
+  border: 2px solid var(--ink);
+  box-shadow: 10px 10px 0 var(--gold);
+}
+
+/* Dark ink block card with sharp border & hard offset shadow */
+.neo-ink-card {
+  background-color: var(--ink-surface);
+  color: var(--text-on-dark);
+  border: 2px solid var(--border-ink);
+  box-shadow: 6px 6px 0 #000000;
+}
+
+.neo-ink-card-elevated {
+  background-color: var(--ink-elevated);
+  color: var(--text-on-dark);
+  border: 1px solid var(--border-bright);
+}
+
+/* Trapezoidal cut warm stone row inside cream cards */
+.neo-cut-row {
+  background: var(--paper-stone);
+  color: var(--ink);
+  clip-path: polygon(0.6% 0, 100% 0, 98.8% 100%, 0 100%);
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.neo-cut-row:hover {
+  background: var(--paper-hover);
+  transform: translateX(6px);
+}
+
+/* Skewed sidebar navigation button (Persona-style) */
+.neo-rail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--ink);
+  font-family: var(--font-display), "Anton", Impact, sans-serif;
+  font-size: 1rem;
+  line-height: 1;
+  text-transform: uppercase;
+  transform: skew(-5deg);
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+@media (min-width: 1024px) {
+  .neo-rail-btn {
+    display: flex;
+    gap: 0.75rem;
+    width: calc(100% + 14px);
+    margin-left: -7px;
+    padding: 0.72rem 0.95rem;
+    font-size: 1.35rem;
+  }
+}
+
+.neo-rail-btn:hover,
+.neo-rail-btn[data-active="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  transform: translateX(8px) skew(-5deg);
+}
+
+.neo-rail-btn > span {
+  transform: skew(5deg);
+}
+
+/* Sharp action bar (landing & primary menu rows) */
+.neo-action-bar {
+  display: grid;
+  grid-template-columns: 32px 18px 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+  font-family: var(--font-display), "Anton", Impact, sans-serif;
+  font-size: 1.4rem;
+  line-height: 1;
+  text-transform: uppercase;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.neo-action-bar:hover {
+  background: var(--gold);
+  color: var(--ink);
+  transform: translateX(8px);
+}
+
+.neo-action-bar:hover .neo-diamond {
+  color: var(--ink);
+}
+
+/* Sharp buttons (0px border-radius, hard shadow shift) */
+.neo-btn-gold {
+  background: var(--gold);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.neo-btn-gold:hover:not(:disabled) {
+  background: var(--gold-dark);
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #000000;
+}
+
+.neo-btn-red {
+  background: var(--red);
+  color: #ffffff;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.neo-btn-red:hover:not(:disabled) {
+  background: var(--red-dark);
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #000000;
+}
+
+.neo-btn-ink {
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--paper);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.neo-btn-ink:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+  transform: translate(-1px, -1px);
+}
+
+.neo-btn-paper {
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.neo-btn-paper:hover:not(:disabled) {
+  background: var(--gold);
+  color: var(--ink);
+  transform: translate(-1px, -1px);
+}
+
+.neo-btn-verified {
+  background: var(--verified-dark);
+  color: #ffffff;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.neo-btn-verified:hover:not(:disabled) {
+  background: var(--verified);
+  color: var(--ink);
+  transform: translate(-1px, -1px);
+}
+
+.neo-btn-warning {
+  background: var(--warning-dark);
+  color: #ffffff;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 #000000;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.neo-btn-warning:hover:not(:disabled) {
+  background: var(--warning);
+  color: var(--ink);
+  transform: translate(-1px, -1px);
+}
+
+/* Sharp inputs */
+.neo-input {
+  background-color: var(--ink-input);
+  border: 2px solid var(--border-bright);
+  color: var(--paper);
+  border-radius: 0;
+}
+
+.neo-input::placeholder {
+  color: var(--muted-on-dark);
+}
+
+.neo-input:focus {
+  border-color: var(--gold);
+}
+
+textarea.neo-input {
+  resize: vertical;
+}
+
+input[type="file"]::file-selector-button {
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  padding: 0.3rem 0.65rem;
+  margin-right: 0.65rem;
+  font-family: var(--font-mono), "DM Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+input[type="file"]::file-selector-button:hover {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+/* TamperPanel stamped states */
+.neo-verified-card {
+  border: 2px solid var(--verified);
+  box-shadow: 6px 6px 0 rgba(29, 185, 116, 0.35);
+}
+
+.neo-tampered-card {
+  border: 2px solid var(--red);
+  box-shadow: 6px 6px 0 var(--red);
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--ink);
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {
@@ -21,15 +414,15 @@
   top: 0.75rem;
   left: 0.75rem;
   z-index: 60;
-  background: #0f172a;
-  color: #ffffff;
+  background: var(--gold);
+  color: var(--ink);
+  border: 2px solid var(--ink);
   padding: 0.5rem 0.875rem;
-  border-radius: 0.5rem;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 :where(a:any-link, button, input, textarea, select):focus-visible {
-  outline: 3px solid #2563eb;
+  outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 
@@ -61,36 +454,19 @@
 
   .responsive-table tbody tr {
     margin-block-end: 0.75rem;
-    border: 1px solid #e2e8f0;
-    border-radius: 0.5rem;
+    border: 2px solid var(--border-ink);
     padding: 0.5rem;
-    background: #ffffff;
+    background: var(--ink-elevated);
   }
 
   .responsive-table td[data-label]::before {
     content: attr(data-label) ": ";
-    font-weight: 600;
-    color: #475569;
+    font-weight: 700;
+    color: var(--muted-on-dark);
   }
-}
-
-@keyframes tamperPulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 6px rgba(220, 38, 38, 0);
-  }
-}
-
-.tamper-alert-animate {
-  animation: tamperPulse 2s ease-in-out 2;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tamper-alert-animate {
-    animation: none;
-  }
   * {
     transition-duration: 0.01ms !important;
   }

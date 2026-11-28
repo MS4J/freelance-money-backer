@@ -50,24 +50,25 @@ export default function EscrowsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">My Escrows</h1>
-          <p className="text-sm text-slate-600">
+          <p className="neo-eyebrow">02 ◆ CONTRACT LEDGER</p>
+          <h1 className="font-display mt-2 text-5xl leading-none text-[var(--paper)]">
+            MY <em className="not-italic text-[var(--gold)]">ESCROWS</em>
+          </h1>
+          <div className="neo-title-rule mt-3" aria-hidden="true" />
+          <p className="mt-3 text-sm text-[var(--muted-on-dark)]">
             Contracts where your connected wallet is client or freelancer, or open any escrow ID read-only.
           </p>
         </div>
-        <Link
-          href="/new"
-          className="min-h-10 inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-        >
+        <Link href="/new" className="neo-btn-gold inline-flex min-h-10 items-center px-4 py-2 text-xs">
           + New Escrow
         </Link>
       </div>
 
-      <form onSubmit={handleLookup} className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-4">
+      <form onSubmit={handleLookup} className="neo-ink-card flex flex-wrap items-end gap-3 p-4">
         <div>
-          <label htmlFor="lookup-escrow-id" className="block text-xs font-semibold text-slate-700">
+          <label htmlFor="lookup-escrow-id" className="block font-mono text-[11px] uppercase tracking-wider text-[var(--muted-on-dark)]">
             Open any Escrow ID (read-only)
           </label>
           <input
@@ -78,44 +79,40 @@ export default function EscrowsPage() {
             pattern="\d+"
             value={lookupId}
             onChange={(e) => setLookupId(e.target.value)}
-            placeholder="e.g. 1"
-            className="mt-1 min-h-10 rounded-md border border-slate-400 px-3 py-1.5 text-sm"
+            placeholder="e.g. 3 or 4"
+            className="neo-input mt-1.5 min-h-10 px-3 py-1.5 font-mono text-sm"
           />
         </div>
-        <button
-          type="submit"
-          className="min-h-10 rounded-md border border-slate-300 bg-slate-900 px-4 py-1.5 text-sm font-semibold text-white hover:bg-slate-800"
-        >
-          Inspect Escrow
+        <button type="submit" className="neo-btn-paper min-h-10 px-4 py-1.5 text-xs">
+          Inspect Escrow ↗
         </button>
       </form>
 
       {!CONTRACT_ADDRESS && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <div className="border-2 border-[var(--warning)] bg-[var(--warning-bg)] p-4 font-mono text-xs text-[var(--warning-text)]">
           Contract address is not configured yet (`NEXT_PUBLIC_CONTRACT_ADDRESS`).
         </div>
       )}
 
       {!account && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
+        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
           Connect MetaMask to list your escrows automatically, or enter an Escrow ID above to inspect read-only.
         </div>
       )}
 
-      {loading && <p className="text-sm text-slate-600">Loading escrows from Fuji...</p>}
+      {loading && <p className="font-mono text-xs uppercase text-[var(--muted-on-dark)]">Loading escrows from Fuji...</p>}
       {error && (
-        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-900">
+        <p role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]">
           {error}
         </p>
       )}
 
       {account && !loading && escrows.length === 0 && !error && CONTRACT_ADDRESS && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          No escrows found for {shortAddr(account)}.{" "}
-          <Link href="/new" className="font-semibold text-blue-700 underline">
-            Create your first escrow
+        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
+          No escrows found for <code className="font-mono text-[var(--paper)]">{shortAddr(account)}</code>.{" "}
+          <Link href="/new" className="font-bold text-[var(--gold)] underline">
+            Create your first escrow ↗
           </Link>
-          .
         </div>
       )}
 
@@ -127,24 +124,32 @@ export default function EscrowsPage() {
             <Link
               key={e.id.toString()}
               href={`/escrow/${e.id.toString()}`}
-              className="block rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-400"
+              className="neo-ink-card block p-4 transition-transform hover:translate-x-1 hover:border-[var(--gold)]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-base font-bold text-slate-900">
+                <span className="font-display text-2xl leading-none text-[var(--paper)]">
                   Escrow #{e.id.toString()}
                 </span>
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-900 capitalize">
-                    Role: {role}
+                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase">
+                  <span className="bg-[var(--gold)] px-2 py-0.5 font-bold text-[var(--ink)]">
+                    {role}
                   </span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
+                  <span className="border border-[var(--paper)] px-2 py-0.5 font-bold text-[var(--paper)]">
                     {statusLabel}
                   </span>
                 </div>
               </div>
-              <div className="mt-2 space-y-1 text-xs text-slate-600">
-                <p>Total: <strong className="text-slate-900">{formatAvax(e.totalAmount)}</strong> ({formatApproxUsd(e.totalAmount)})</p>
-                <p className="font-mono">Client: {shortAddr(e.client)} · Freelancer: {shortAddr(e.freelancer)}</p>
+              <div className="mt-3 space-y-1 text-xs text-[var(--muted-on-dark)]">
+                <p>
+                  Total:{" "}
+                  <strong className="font-mono text-[var(--paper)]">
+                    {formatAvax(e.totalAmount)}
+                  </strong>{" "}
+                  ({formatApproxUsd(e.totalAmount)})
+                </p>
+                <p className="font-mono text-[11px]">
+                  Client: {shortAddr(e.client)} · Freelancer: {shortAddr(e.freelancer)}
+                </p>
               </div>
             </Link>
           );

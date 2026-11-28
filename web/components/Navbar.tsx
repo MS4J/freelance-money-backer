@@ -19,103 +19,156 @@ export function Navbar() {
   } = useWallet();
 
   const navItems = [
-    { href: "/", label: "Overview" },
-    { href: "/escrows", label: "My Escrows" },
-    { href: "/new", label: "New Escrow" },
-    { href: "/arbitrate", label: "Arbitrate" },
-    { href: "/verify", label: "Verify Record" },
-    ...(account ? [{ href: `/profile/${account}`, label: "Profile" }] : []),
+    { num: "01", href: "/", label: "Overview" },
+    { num: "02", href: "/escrows", label: "My Escrows" },
+    { num: "03", href: "/new", label: "New Escrow" },
+    { num: "04", href: "/arbitrate", label: "Arbitrate" },
+    { num: "05", href: "/verify", label: "Verify" },
+    ...(account ? [{ num: "06", href: `/profile/${account}`, label: "Profile" }] : []),
   ];
 
   return (
-    <header className="border-b border-slate-200 bg-white">
+    <aside className="neo-rail border-b-2 border-[var(--ink)] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:justify-between lg:overflow-y-auto lg:border-b-0 lg:border-r-2">
       <a href="#main-content" className="skip-link visually-hidden">
         Skip to main content
       </a>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-lg font-bold tracking-tight text-slate-900">
-            MilestoneEscrow
-          </Link>
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-            Avalanche Fuji ({FUJI_CHAIN_ID})
-          </span>
-        </div>
 
-        <nav aria-label="Primary" className="flex flex-wrap items-center gap-1.5">
-          {navItems.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium ${
-                  active
-                    ? "bg-slate-900 text-white"
-                    : "text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          {account ? (
-            <>
-              <span className="rounded-md bg-slate-100 px-2.5 py-1.5 font-mono text-xs text-slate-800">
-                {shortAddr(account)}
+      <div className="relative z-10 flex flex-col gap-5 p-5 lg:p-7">
+        {/* Brand Block */}
+        <div className="flex items-center justify-between gap-3 lg:flex-col lg:items-start">
+          <Link href="/" className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex h-12 w-12 -rotate-3 items-center justify-center border-2 border-[var(--ink)] bg-[var(--paper)] font-mono text-sm font-bold text-[var(--ink)] shadow-[4px_4px_0_#131313]"
+            >
+              ME
+            </span>
+            <div>
+              <span className="font-display block text-2xl leading-none text-[var(--ink)]">
+                MilestoneEscrow
               </span>
-              {isWrongNetwork && (
-                <button
-                  type="button"
-                  onClick={() => switchToFuji()}
-                  className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
-                >
-                  Switch to Avalanche Fuji
-                </button>
-              )}
+              <span className="mt-1 block font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--ink)]/80">
+                AVALANCHE FUJI · {FUJI_CHAIN_ID}
+              </span>
+            </div>
+          </Link>
+
+          {/* Compact Mobile Wallet Button */}
+          <div className="lg:hidden">
+            {account ? (
               <button
                 type="button"
                 onClick={disconnect}
-                className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="neo-btn-ink px-2.5 py-1.5 text-[11px]"
               >
-                Disconnect
+                {shortAddr(account)} · Exit
               </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => connect()}
-              disabled={isConnecting}
-              className="min-h-10 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-            >
-              {isConnecting ? "Connecting..." : "Connect MetaMask"}
-            </button>
-          )}
+            ) : (
+              <button
+                type="button"
+                onClick={() => connect()}
+                disabled={isConnecting}
+                className="neo-btn-ink px-3 py-1.5 text-[11px] disabled:opacity-60"
+              >
+                {isConnecting ? "..." : "Connect"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation Menu */}
+        <div className="space-y-2">
+          <p className="hidden font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--ink)]/85 lg:block">
+            SELECT A FILE
+          </p>
+          <nav
+            aria-label="Primary"
+            className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-2.5"
+          >
+            {navItems.map((item) => {
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  data-active={active ? "true" : "false"}
+                  className="neo-rail-btn"
+                >
+                  <span className="font-mono text-[11px] opacity-80">{item.num}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`text-xs ${active ? "text-[var(--gold-paper)]" : "text-[var(--gold)]"}`}
+                  >
+                    ◆
+                  </span>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </div>
 
+      {/* Desktop Bottom Wallet & Network Block */}
+      <div className="relative z-10 hidden border-t-2 border-[var(--ink)] bg-[var(--ink)] p-5 text-[var(--paper)] lg:block">
+        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--muted-on-dark)]">
+          SIGNER TERMINAL // FUJI {FUJI_CHAIN_ID}
+        </p>
+
+        {account ? (
+          <div className="mt-2.5 space-y-2">
+            <div className="border border-[var(--border-bright)] bg-[var(--ink-surface)] px-2.5 py-2 font-mono text-xs text-[var(--paper)]">
+              {shortAddr(account)}
+            </div>
+            {isWrongNetwork && (
+              <button
+                type="button"
+                onClick={() => switchToFuji()}
+                className="neo-btn-red w-full px-3 py-2 text-xs"
+              >
+                Switch to Fuji ({FUJI_CHAIN_ID})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={disconnect}
+              className="neo-btn-paper w-full px-3 py-2 text-xs"
+            >
+              Disconnect Wallet
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => connect()}
+            disabled={isConnecting}
+            className="neo-btn-paper mt-3 w-full px-3 py-2.5 text-xs disabled:opacity-60"
+          >
+            {isConnecting ? "Connecting..." : "Connect MetaMask"}
+          </button>
+        )}
+      </div>
+
+      {/* Wrong network banner */}
       {isWrongNetwork && (
         <div
           role="alert"
-          className="border-t border-red-300 bg-red-50 px-4 py-2 text-center text-sm font-medium text-red-900"
+          className="relative z-10 border-t-2 border-[var(--ink)] bg-[var(--ink)] px-4 py-2.5 text-center font-mono text-xs text-[var(--danger-text)]"
         >
-          Wrong network detected (chainId {chainId}). Write actions are blocked until you switch to Avalanche Fuji C-Chain (43113).{" "}
+          WRONG NETWORK (chainId {chainId}) — SWITCH TO FUJI ({FUJI_CHAIN_ID}).{" "}
           <button
             type="button"
             onClick={() => switchToFuji()}
-            className="ml-2 underline font-semibold"
+            className="ml-2 font-bold text-[var(--paper)] underline"
           >
-            Switch to Avalanche Fuji
+            SWITCH NOW
           </button>
         </div>
       )}
-    </header>
+    </aside>
   );
 }

@@ -50,10 +50,16 @@ export default function ProfilePage() {
     };
   }, [addr]);
 
-  if (loading) return <p className="text-sm text-slate-600">Loading on-chain reputation...</p>;
+  if (loading) {
+    return (
+      <div className="neo-ink-card p-6 font-mono text-xs uppercase text-[var(--muted-on-dark)]">
+        Loading on-chain reputation...
+      </div>
+    );
+  }
   if (error || !stats) {
     return (
-      <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+      <div role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-4 font-mono text-xs text-[var(--danger-text)]">
         {error ?? "Unavailable."}
       </div>
     );
@@ -61,16 +67,26 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h1 className="text-2xl font-bold text-slate-900">On-Chain Reputation Profile</h1>
-        <p className="mt-1 font-mono text-xs text-slate-700 break-all">
+      <div className="neo-paper-card p-6">
+        <p className="neo-eyebrow">06 ◆ ON-CHAIN REPUTATION</p>
+        <h1 className="font-display mt-2 text-5xl leading-none text-[var(--ink)]">
+          REPUTATION <em className="not-italic text-[var(--gold-paper)]">DOSSIER</em>
+        </h1>
+        <div className="neo-title-rule my-3" aria-hidden="true" />
+
+        <p className="break-all font-mono text-xs text-[var(--muted-on-paper)]">
           {addr}{" "}
-          <a href={explorerAddressUrl(addr)} target="_blank" rel="noreferrer" className="ml-2 text-blue-700 underline">
-            Explorer
+          <a
+            href={explorerAddressUrl(addr)}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-2 font-bold text-[var(--gold-paper)] underline"
+          >
+            SNOWTRACE ↗
           </a>
         </p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3 md:grid-cols-6">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 md:grid-cols-3">
           {[
             { label: "Completed Contracts", value: String(stats.completedContracts) },
             { label: "Milestones Paid", value: String(stats.milestonesPaid) },
@@ -79,26 +95,38 @@ export default function ProfilePage() {
             { label: "Disputes Lost", value: String(stats.disputesLost) },
             { label: "Total Earned", value: `${formatAvax(stats.totalEarned)} (${formatApproxUsd(stats.totalEarned)})` },
           ].map((c) => (
-            <div key={c.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <p className="text-[11px] font-semibold uppercase text-slate-600">{c.label}</p>
-              <p className="mt-1 text-base font-bold text-slate-900 tabular-nums">{c.value}</p>
+            <div key={c.label} className="border-2 border-[var(--ink)] bg-[var(--ink)] p-3.5 text-[var(--paper)]">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--gold)]">
+                ◆ {c.label}
+              </p>
+              <p className="font-display mt-1.5 text-2xl leading-tight tabular-nums text-[var(--paper)]">
+                {c.value}
+              </p>
             </div>
           ))}
         </div>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-bold text-slate-900">Escrow History ({escrows.length})</h2>
+      <section className="neo-ink-card p-5">
+        <p className="neo-eyebrow">◆ RECORDED CONTRACTS</p>
+        <h2 className="font-display mt-1 text-2xl text-[var(--paper)]">
+          Escrow History ({escrows.length})
+        </h2>
         {escrows.length === 0 ? (
-          <p className="mt-2 text-xs text-slate-600">No escrows recorded for this address.</p>
+          <p className="mt-3 font-mono text-xs text-[var(--muted-on-dark)]">
+            No escrows recorded for this address.
+          </p>
         ) : (
-          <ul className="mt-3 divide-y divide-slate-200 text-sm">
+          <ul className="mt-3 divide-y divide-[var(--border-ink)] text-sm">
             {escrows.map((e) => (
               <li key={e.id.toString()} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <Link href={`/escrow/${e.id.toString()}`} className="font-semibold text-blue-700 underline">
-                  Escrow #{e.id.toString()}
+                <Link
+                  href={`/escrow/${e.id.toString()}`}
+                  className="font-display text-xl text-[var(--paper)] hover:text-[var(--gold)]"
+                >
+                  Escrow #{e.id.toString()} ↗
                 </Link>
-                <span className="text-xs text-slate-700">
+                <span className="font-mono text-xs text-[var(--muted-on-dark)]">
                   {formatAvax(e.totalAmount)} · {ESCROW_STATUS_LABELS[e.status]}
                 </span>
               </li>

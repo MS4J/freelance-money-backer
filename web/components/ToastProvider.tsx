@@ -61,10 +61,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toneStyle: Record<ToastItem["tone"], string> = {
-    info: "border-blue-300 bg-blue-50 text-blue-950",
-    success: "border-emerald-300 bg-emerald-50 text-emerald-950",
-    error: "border-red-400 bg-red-50 text-red-950",
-    warning: "border-amber-300 bg-amber-50 text-amber-950",
+    info: "border-[var(--paper)] bg-[var(--ink)] text-[var(--paper)] shadow-[5px_5px_0_#f1eee5]",
+    success: "border-[var(--verified)] bg-[var(--ink)] text-[var(--verified-text)] shadow-[5px_5px_0_#1db974]",
+    error: "border-[var(--red)] bg-[var(--ink)] text-[var(--danger-text)] shadow-[5px_5px_0_#ef233c]",
+    warning: "border-[var(--warning)] bg-[var(--ink)] text-[var(--warning-text)] shadow-[5px_5px_0_#eab308]",
   };
 
   return (
@@ -73,7 +73,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         role="region"
         aria-label="Notifications"
-        className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2"
+        className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-3"
       >
         <p className="visually-hidden" aria-live="polite">
           {toasts.length > 0
@@ -83,30 +83,30 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`rounded-lg border p-3 shadow-lg ${toneStyle[t.tone]}`}
+            className={`border-2 p-3.5 ${toneStyle[t.tone]}`}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold">{t.title}</p>
-                {t.detail && <p className="mt-0.5 text-xs opacity-90">{t.detail}</p>}
+                <p className="font-mono text-xs font-bold uppercase tracking-wider">{t.title}</p>
+                {t.detail && <p className="mt-1 text-xs opacity-90">{t.detail}</p>}
                 {t.txHash && (
                   <a
                     href={explorerTxUrl(t.txHash)}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-1 inline-block text-xs font-medium underline"
+                    className="mt-1.5 inline-block font-mono text-xs font-bold underline"
                   >
-                    View transaction on explorer
+                    View transaction ↗
                   </a>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => dismissToast(t.id)}
-                className="min-h-7 min-w-7 rounded px-2 py-1 text-xs font-semibold hover:bg-black/10"
+                className="border border-current px-2 py-0.5 font-mono text-[10px] font-bold uppercase hover:bg-white/10"
                 aria-label={`Close notification: ${t.title}`}
               >
-                Close
+                X
               </button>
             </div>
           </div>

@@ -45,28 +45,33 @@ export default function ArbitrateInboxPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Arbitrator Inbox</h1>
-        <p className="text-sm text-slate-600">
+        <p className="neo-eyebrow">04 ◆ 2-OF-3 TRIBUNAL DOCKET</p>
+        <h1 className="font-display mt-2 text-5xl leading-none text-[var(--paper)]">
+          ARBITRATOR <em className="not-italic text-[var(--gold)]">INBOX</em>
+        </h1>
+        <div className="neo-title-rule mt-3" aria-hidden="true" />
+        <p className="mt-3 text-sm text-[var(--muted-on-dark)]">
           Disputes across escrows where your connected wallet is one of the 3 designated human arbitrators.
         </p>
       </div>
 
       {!account && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
+        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
           Connect an arbitrator wallet with MetaMask to see assigned disputes.
         </div>
       )}
 
-      {loading && <p className="text-sm text-slate-600">Scanning EscrowCreated logs on Fuji...</p>}
+      {loading && <p className="font-mono text-xs uppercase text-[var(--muted-on-dark)]">Scanning EscrowCreated logs on Fuji...</p>}
       {error && (
-        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-900">
+        <p role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3 font-mono text-xs text-[var(--danger-text)]">
           {error}
         </p>
       )}
 
       {account && !loading && disputeRows.length === 0 && !error && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          No active or settled disputes assigned to {shortAddr(account)}.
+        <div className="neo-ink-card p-6 text-sm text-[var(--muted-on-dark)]">
+          No active or settled disputes assigned to{" "}
+          <code className="font-mono text-[var(--paper)]">{shortAddr(account)}</code>.
         </div>
       )}
 
@@ -82,20 +87,22 @@ export default function ArbitrateInboxPage() {
             <Link
               key={`${bundle.escrow.id.toString()}-${i}`}
               href={`/escrow/${bundle.escrow.id.toString()}`}
-              className="block rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-400"
+              className="neo-ink-card block p-4 transition-transform hover:translate-x-1 hover:border-[var(--gold)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-base font-bold text-slate-900">
+                <p className="font-display text-2xl leading-none text-[var(--paper)]">
                   Escrow #{bundle.escrow.id.toString()} · Milestone #{i + 1} ({formatAvax(m.amount)})
                 </p>
-                <span className="rounded bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800">
-                  {MILESTONE_STATUS_LABELS[m.status]} · Round {d.round}
+                <span className="border-2 border-[var(--paper)] bg-[var(--ink)] px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-[var(--paper)]">
+                  {MILESTONE_STATUS_LABELS[m.status]} · ROUND {d.round}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-600">
-                <span>Your vote: <strong>{OUTCOME_LABELS[myVote]}</strong></span>
-                <span>Voting opens: {new Date(d.votingOpensAt * 1000).toLocaleString()}</span>
-                <span>Voting deadline: {new Date(d.votingDeadline * 1000).toLocaleString()}</span>
+              <div className="mt-2.5 flex flex-wrap gap-4 font-mono text-xs text-[var(--muted-on-dark)]">
+                <span>
+                  Your vote: <strong className="text-[var(--paper)]">{OUTCOME_LABELS[myVote]}</strong>
+                </span>
+                <span>Opens: {new Date(d.votingOpensAt * 1000).toLocaleString()}</span>
+                <span>Deadline: {new Date(d.votingDeadline * 1000).toLocaleString()}</span>
               </div>
             </Link>
           );

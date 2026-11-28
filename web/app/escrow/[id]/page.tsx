@@ -3,16 +3,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { prepareRecord } from "@/lib/agent";
+import { fetchAgentHealth, prepareRecord, type AgentHealth } from "@/lib/agent";
 import {
   getEscrowFull,
   getPendingWithdrawal,
   type EscrowBundle,
 } from "@/lib/chain";
 import {
-  explorerAddressUrl,
   formatApproxUsd,
   formatAvax,
+  FUJI_CHAIN_ID,
   shortAddr,
 } from "@/lib/config";
 import { RecordKind } from "@/lib/merkle";
@@ -49,6 +49,7 @@ export default function EscrowDetailPage() {
   const { pushToast } = useToasts();
 
   const [bundle, setBundle] = useState<EscrowBundle | null>(null);
+  const [health, setHealth] = useState<AgentHealth | null>(null);
   const [pendingWithdrawal, setPendingWithdrawal] = useState<bigint>(0n);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +60,10 @@ export default function EscrowDetailPage() {
   useEffect(() => {
     const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    fetchAgentHealth().then(setHealth).catch(() => setHealth(null));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -122,10 +127,16 @@ export default function EscrowDetailPage() {
     });
   }
 
-  if (loading) return <p className="text-sm text-slate-600">Loading escrow #{escrowId.toString()}...</p>;
+  if (loading) {
+    return (
+      <div className="neo-ink-card p-6 font-mono text-xs uppercase text-[var(--muted-on-dark)]">
+        Loading escrow #{escrowId.toString()} from Avalanche Fuji...
+      </div>
+    );
+  }
   if (error || !bundle) {
     return (
-      <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+      <div role="alert" className="border-2 border-[var(--red)] bg-[var(--danger-bg)] p-4 font-mono text-xs text-[var(--danger-text)]">
         {error ?? "Escrow not found."}
       </div>
     );
@@ -147,53 +158,92 @@ export default function EscrowDetailPage() {
   });
 
   const contractAddr = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
+  const activeDisputeIdx = disputes.findIndex(
+    (d, i) => milestones[i].status === 3 || d.opener !== "0x0000000000000000000000000000000000000000"
+  );
+  const summaryDispute = activeDisputeIdx >= 0 ? disputes[activeDisputeIdx] : null;
+  const summaryVotesCast = summaryDispute
+    ? summaryDispute.votes.filter((v) => v !== 0).length
+    : 0;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold text-slate-900">Escrow #{escrow.id.toString()}</h1>
-              <span className="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-bold text-slate-800">
+      {/* Cream Paper Focal Header Block */}
+      <section className="neo-paper-card p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider">
+              <span className="bg-[var(--ink)] px-2 py-0.5 text-[var(--paper)]">
                 {ESCROW_STATUS_LABELS[escrow.status]}
               </span>
-              <span className="rounded-full bg-blue-50 px-3 py-0.5 text-xs font-semibold text-blue-900 capitalize">
-                Viewing as: {role}
+              <span className="bg-[var(--gold)] px-2 py-0.5 text-[var(--ink)]">
+                ROLE: {role}
+              </span>
+              <span className="border-2 border-[var(--ink)] px-2 py-0.5 text-[var(--ink)]">
+                {health ? `AI SENTINEL: ${health.groqMode}` : `FUJI · ${FUJI_CHAIN_ID}`}
               </span>
             </div>
-            <div className="mt-2 grid gap-1 text-xs text-slate-700">
-              <p>
-                Client:{" "}
-                <Link href={`/profile/${escrow.client}`} className="font-mono underline">
+
+            <h1 className="font-display text-5xl leading-none text-[var(--ink)]">
+              ESCROW <em className="not-italic text-[var(--gold-paper)]">#{escrow.id.toString()}</em>
+            </h1>
+
+            <div className="neo-title-rule" aria-hidden="true" />
+
+            <div className="grid gap-1 pt-1 text-xs text-[var(--muted-on-paper)]">
+              <p className="break-all">
+                <strong className="font-mono uppercase text-[var(--ink)]">Client:</strong>{" "}
+                <Link href={`/profile/${escrow.client}`} className="font-mono text-[var(--ink)] underline hover:text-[var(--gold-paper)]">
                   {escrow.client}
                 </Link>
               </p>
-              <p>
-                Freelancer:{" "}
-                <Link href={`/profile/${escrow.freelancer}`} className="font-mono underline">
+              <p className="break-all">
+                <strong className="font-mono uppercase text-[var(--ink)]">Freelancer:</strong>{" "}
+                <Link href={`/profile/${escrow.freelancer}`} className="font-mono text-[var(--ink)] underline hover:text-[var(--gold-paper)]">
                   {escrow.freelancer}
                 </Link>
               </p>
-              <p className="font-mono">
-                Arbitrators: {escrow.arbitrators.map((a) => shortAddr(a)).join(" · ")}
+              <p className="font-mono text-[11px]">
+                <strong className="uppercase text-[var(--ink)]">Tribunal (2-of-3):</strong>{" "}
+                {escrow.arbitrators.map((a) => shortAddr(a)).join(" · ")}
               </p>
             </div>
+
+            {summaryDispute && (
+              <div className="inline-flex flex-wrap items-center gap-2 border-2 border-[var(--ink)] bg-[var(--ink)] px-3 py-1.5 font-mono text-[11px] text-[var(--paper)]">
+                <span className="text-[var(--gold)]">◆</span>
+                <span className="font-bold">TRIBUNAL M#{activeDisputeIdx + 1}:</span>
+                <span>{summaryVotesCast}/3 VOTES</span>
+                <span>·</span>
+                <span>ROUND {summaryDispute.round || 1}</span>
+                {summaryDispute.outcomeExecuted && (
+                  <span className="bg-[var(--verified)] px-1.5 py-0.5 font-bold text-[var(--ink)]">
+                    {OUTCOME_LABELS[summaryDispute.finalOutcome]}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-right text-xs">
-            <p className="text-slate-600">Total Escrow Value</p>
-            <p className="text-lg font-bold text-slate-900">{formatAvax(escrow.totalAmount)}</p>
-            <p className="text-slate-500">{formatApproxUsd(escrow.totalAmount)}</p>
-            <p className="mt-1 text-slate-600">
-              Paid: {formatAvax(escrow.paidToFreelancer)} · Contract vault: {formatAvax(contractBalance)}
+          <div className="min-w-[230px] border-2 border-[var(--ink)] bg-[var(--ink)] p-4 text-right text-xs text-[var(--paper)] shadow-[5px_5px_0_#e5a91a]">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--gold)]">
+              TOTAL ESCROW LOCK
+            </p>
+            <p className="font-display mt-1 text-4xl leading-none text-[var(--paper)]">
+              {formatAvax(escrow.totalAmount)}
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-[var(--muted-on-dark)]">
+              {formatApproxUsd(escrow.totalAmount)}
+            </p>
+            <p className="mt-2.5 border-t border-[var(--border-ink)] pt-2 font-mono text-[11px] text-[var(--muted-on-dark)]">
+              Paid: <span className="text-[var(--paper)]">{formatAvax(escrow.paidToFreelancer)}</span> · Vault:{" "}
+              <span className="text-[var(--paper)]">{formatAvax(contractBalance)}</span>
             </p>
           </div>
         </div>
 
         {/* Escrow-level role-aware actions */}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap gap-2.5">
           {actions.canAccept && (
             <button
               type="button"
@@ -203,7 +253,7 @@ export default function EscrowDetailPage() {
                   sendContractTx({ functionName: "acceptContract", args: [escrow.id], label: "Accept Escrow" }).then(() => {})
                 )
               }
-              className="min-h-10 rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              className="neo-btn-gold min-h-10 px-4 py-2 text-xs"
             >
               Accept Contract &amp; Arbitrator Panel
             </button>
@@ -222,7 +272,7 @@ export default function EscrowDetailPage() {
                   }).then(() => {})
                 )
               }
-              className="min-h-10 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+              className="neo-btn-verified min-h-10 px-4 py-2 text-xs"
             >
               Deposit {formatAvax(escrow.totalAmount)}
             </button>
@@ -236,7 +286,7 @@ export default function EscrowDetailPage() {
                   sendContractTx({ functionName: "cancelContract", args: [escrow.id], label: "Cancel Contract" }).then(() => {})
                 )
               }
-              className="min-h-10 rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-900 hover:bg-red-100"
+              className="neo-btn-ink min-h-10 px-4 py-2 text-xs"
             >
               Cancel Contract
             </button>
@@ -250,7 +300,7 @@ export default function EscrowDetailPage() {
                   sendContractTx({ functionName: "claimMissedDeadline", args: [escrow.id], label: "Claim Missed Deadline Refund" }).then(() => {})
                 )
               }
-              className="min-h-10 rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+              className="neo-btn-warning min-h-10 px-4 py-2 text-xs"
             >
               Claim Missed Deadline Refund
             </button>
@@ -264,7 +314,7 @@ export default function EscrowDetailPage() {
                   sendContractTx({ functionName: "withdraw", args: [], label: `Withdraw ${formatAvax(pendingWithdrawal)}` }).then(() => {})
                 )
               }
-              className="min-h-10 rounded-md bg-purple-600 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-700"
+              className="neo-btn-gold min-h-10 px-4 py-2 text-xs"
             >
               Withdraw Pending {formatAvax(pendingWithdrawal)}
             </button>
@@ -285,8 +335,14 @@ export default function EscrowDetailPage() {
       />
 
       {/* 3-Milestone Timeline */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900">Milestone Timeline</h2>
+      <section className="space-y-5">
+        <div>
+          <p className="neo-eyebrow">◆ ORDERED DELIVERABLES</p>
+          <h2 className="font-display mt-1 text-3xl leading-none text-[var(--paper)]">
+            Milestone Timeline
+          </h2>
+        </div>
+
         {milestones.map((m, i) => {
           const act = actions.milestoneActions[i];
           const d = disputes[i];
@@ -296,35 +352,36 @@ export default function EscrowDetailPage() {
           const evKey = `ev-${i}`;
 
           return (
-            <div key={i} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div key={i} className="neo-ink-card space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-ink)] pb-3">
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900">
-                    Milestone #{i + 1} — {formatAvax(m.amount)}{" "}
-                    <span className="text-xs font-normal text-slate-500">
+                  <h3 className="font-display text-2xl leading-none text-[var(--paper)]">
+                    <span className="text-[var(--gold)]">0{i + 1} ◆</span> Milestone #{i + 1} —{" "}
+                    {formatAvax(m.amount)}{" "}
+                    <span className="font-mono text-xs text-[var(--muted-on-dark)]">
                       ({formatApproxUsd(m.amount)})
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-600">
+                  <p className="mt-1 font-mono text-xs text-[var(--muted-on-dark)]">
                     Deadline: {new Date(m.deadline * 1000).toLocaleString()} ({countdownLabel(m.deadline, nowSec)})
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-900">
+                <span className="border-2 border-[var(--paper)] bg-[var(--ink)] px-3 py-1 font-mono text-xs font-bold uppercase text-[var(--paper)]">
                   {MILESTONE_STATUS_LABELS[m.status]}
                 </span>
               </div>
 
               {m.status === 1 && (
-                <p className="rounded bg-blue-50 px-3 py-2 text-xs text-blue-950">
+                <p className="border-l-4 border-[var(--paper)] bg-[var(--ink)] px-3 py-2 font-mono text-xs text-[var(--muted-on-dark)]">
                   Submitted {new Date(m.submittedAt * 1000).toLocaleString()} · Review window remaining:{" "}
-                  <strong>{countdownLabel(reviewDeadline, nowSec)}</strong>
+                  <strong className="text-[var(--paper)]">{countdownLabel(reviewDeadline, nowSec)}</strong>
                 </p>
               )}
 
               {/* Freelancer submit deliverable */}
               {act.canSubmit && (
-                <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <label htmlFor={`deliv-txt-${i}`} className="block text-xs font-bold text-slate-800">
+                <div className="space-y-2 border-2 border-[var(--border-bright)] bg-[var(--ink)] p-3.5">
+                  <label htmlFor={`deliv-txt-${i}`} className="block font-mono text-xs font-bold uppercase text-[var(--paper)]">
                     Submit Milestone #{i + 1} Deliverable (anchored as line-level Merkle root)
                   </label>
                   <textarea
@@ -333,7 +390,7 @@ export default function EscrowDetailPage() {
                     value={draftText[delivKey] || ""}
                     onChange={(e) => setDraftText((p) => ({ ...p, [delivKey]: e.target.value }))}
                     placeholder="Paste deliverable manifest, repo commit URLs, verification notes..."
-                    className="w-full rounded border border-slate-400 bg-white p-2 font-mono text-xs"
+                    className="neo-input w-full p-2.5 font-mono text-xs"
                   />
                   <button
                     type="button"
@@ -346,14 +403,14 @@ export default function EscrowDetailPage() {
                         (cid, root) => [escrow.id, i, cid, root]
                       )
                     }
-                    className="min-h-10 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                    className="neo-btn-gold min-h-10 px-4 py-2 text-xs"
                   >
                     Prepare Root &amp; Submit Milestone #{i + 1}
                   </button>
                 </div>
               )}
 
-              {/* Client approve / Freelancer timeout claim / Open dispute */}
+              {/* Client approve / Freelancer timeout claim / Fallback */}
               <div className="flex flex-wrap gap-2">
                 {act.canApprove && (
                   <button
@@ -368,7 +425,7 @@ export default function EscrowDetailPage() {
                         }).then(() => {})
                       )
                     }
-                    className="min-h-10 rounded-md bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="neo-btn-verified min-h-10 px-4 py-2 text-xs"
                   >
                     Approve &amp; Release {formatAvax(m.amount)}
                   </button>
@@ -386,7 +443,7 @@ export default function EscrowDetailPage() {
                         }).then(() => {})
                       )
                     }
-                    className="min-h-10 rounded-md bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+                    className="neo-btn-warning min-h-10 px-4 py-2 text-xs"
                   >
                     Claim After Review Timeout
                   </button>
@@ -404,7 +461,7 @@ export default function EscrowDetailPage() {
                         }).then(() => {})
                       )
                     }
-                    className="min-h-10 rounded-md bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900"
+                    className="neo-btn-paper min-h-10 px-4 py-2 text-xs"
                   >
                     Execute 50/50 Fallback (Voting Expired)
                   </button>
@@ -412,8 +469,8 @@ export default function EscrowDetailPage() {
               </div>
 
               {act.canOpenDispute && (
-                <div className="space-y-2 rounded-lg border border-red-200 bg-red-50/50 p-3">
-                  <label htmlFor={`disp-txt-${i}`} className="block text-xs font-bold text-red-950">
+                <div className="space-y-2 border-2 border-[var(--red)] bg-[var(--danger-bg)] p-3.5">
+                  <label htmlFor={`disp-txt-${i}`} className="block font-mono text-xs font-bold uppercase text-white">
                     Open Dispute &amp; Anchor Opening Evidence
                   </label>
                   <textarea
@@ -422,7 +479,7 @@ export default function EscrowDetailPage() {
                     value={draftText[disputeKey] || ""}
                     onChange={(e) => setDraftText((p) => ({ ...p, [disputeKey]: e.target.value }))}
                     placeholder="Describe the dispute and cite specific deliverable or spec lines..."
-                    className="w-full rounded border border-red-300 bg-white p-2 font-mono text-xs"
+                    className="neo-input w-full p-2.5 font-mono text-xs"
                   />
                   <button
                     type="button"
@@ -435,7 +492,7 @@ export default function EscrowDetailPage() {
                         (cid, root) => [escrow.id, i, cid, root]
                       )
                     }
-                    className="min-h-10 rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                    className="neo-btn-red min-h-10 px-4 py-2 text-xs"
                   >
                     Open Dispute (Freezes Milestone Funds)
                   </button>
@@ -458,10 +515,10 @@ export default function EscrowDetailPage() {
 
               {/* Dispute section */}
               {(m.status === 3 || (m.status === 4 && d.opener !== "0x0000000000000000000000000000000000000000")) && (
-                <div className="space-y-3 border-t border-slate-200 pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                <div className="space-y-4 border-t-2 border-[var(--red)] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-[var(--muted-on-dark)]">
                     <span>
-                      Dispute opened by <code className="font-mono">{shortAddr(d.opener)}</code>
+                      Dispute opened by <code className="text-[var(--paper)]">{shortAddr(d.opener)}</code>
                     </span>
                     <span>
                       Evidence deadline: {new Date(d.evidenceDeadline * 1000).toLocaleString()} (
@@ -470,8 +527,8 @@ export default function EscrowDetailPage() {
                   </div>
 
                   {act.canSubmitEvidence && (
-                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <label htmlFor={`ev-txt-${i}`} className="block text-xs font-bold text-slate-800">
+                    <div className="space-y-2 border-2 border-[var(--border-bright)] bg-[var(--ink)] p-3.5">
+                      <label htmlFor={`ev-txt-${i}`} className="block font-mono text-xs font-bold uppercase text-[var(--paper)]">
                         Submit Counter-Evidence ({role})
                       </label>
                       <textarea
@@ -480,7 +537,7 @@ export default function EscrowDetailPage() {
                         value={draftText[evKey] || ""}
                         onChange={(e) => setDraftText((p) => ({ ...p, [evKey]: e.target.value }))}
                         placeholder="Provide factual rebuttal or supporting logs..."
-                        className="w-full rounded border border-slate-400 bg-white p-2 font-mono text-xs"
+                        className="neo-input w-full p-2.5 font-mono text-xs"
                       />
                       <button
                         type="button"
@@ -493,7 +550,7 @@ export default function EscrowDetailPage() {
                             (cid, root) => [escrow.id, i, cid, root]
                           )
                         }
-                        className="min-h-10 rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                        className="neo-btn-gold min-h-10 px-4 py-2 text-xs"
                       >
                         Anchor &amp; Submit Evidence
                       </button>
