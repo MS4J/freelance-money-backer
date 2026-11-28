@@ -2,9 +2,25 @@ import { defineChain, formatEther, type Address } from "viem";
 
 export const FUJI_CHAIN_ID = 43113;
 
-export const FUJI_RPC_URL =
-  process.env.NEXT_PUBLIC_FUJI_RPC_URL ||
-  "https://api.avax-test.network/ext/bc/C/rpc";
+const DEFAULT_FUJI_RPCS = [
+  "https://avalanche-fuji-c-chain-rpc.publicnode.com",
+  "https://avalanche-fuji-c-chain.publicnode.com",
+  "https://avalanche-fuji.drpc.org",
+  "https://api.avax-test.network/ext/bc/C/rpc",
+];
+
+const envRpc = (process.env.NEXT_PUBLIC_FUJI_RPC_URL || "").trim();
+const isLegacyAvaxRpc = envRpc === "https://api.avax-test.network/ext/bc/C/rpc";
+
+export const FUJI_RPC_URLS: string[] = Array.from(
+  new Set(
+    envRpc && !isLegacyAvaxRpc
+      ? [envRpc, ...DEFAULT_FUJI_RPCS]
+      : [...DEFAULT_FUJI_RPCS]
+  )
+);
+
+export const FUJI_RPC_URL = FUJI_RPC_URLS[0];
 
 export const EXPLORER_BASE = (
   process.env.NEXT_PUBLIC_EXPLORER_BASE || "https://testnet.snowtrace.io"
@@ -16,7 +32,7 @@ export const fujiChain = defineChain({
   nativeCurrency: { name: "Avalanche", symbol: "AVAX", decimals: 18 },
   rpcUrls: {
     default: {
-      http: [FUJI_RPC_URL],
+      http: FUJI_RPC_URLS,
     },
   },
   blockExplorers: {

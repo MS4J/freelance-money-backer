@@ -3,6 +3,7 @@ import {
   ContractFunctionRevertedError,
   createPublicClient,
   decodeEventLog,
+  fallback,
   http,
   pad,
   toHex,
@@ -14,7 +15,7 @@ import abiJson from "./abi.json";
 import {
   CONTRACT_ADDRESS,
   DEPLOY_BLOCK,
-  FUJI_RPC_URL,
+  FUJI_RPC_URLS,
   fujiChain,
 } from "./config";
 import { recordId, RecordKind } from "./merkle";
@@ -26,11 +27,17 @@ const ROUTESCAN_LOGS_API =
 
 export const publicClient = createPublicClient({
   chain: fujiChain,
-  transport: http(FUJI_RPC_URL, {
-    batch: { batchSize: 20, wait: 25 },
-    retryCount: 3,
-    retryDelay: 500,
-  }),
+  transport: fallback(
+    FUJI_RPC_URLS.map((url) =>
+      http(url, {
+        batch: { batchSize: 10, wait: 25 },
+        retryCount: 1,
+        retryDelay: 300,
+        timeout: 10_000,
+      })
+    ),
+    { rank: false }
+  ),
 });
 
 export function requireContractAddress(): Address {
