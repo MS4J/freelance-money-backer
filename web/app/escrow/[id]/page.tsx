@@ -1128,13 +1128,20 @@ export default function EscrowDetailPage() {
               {m.status >= MILESTONE_STATUS.Submitted && (
                 <TamperPanel
                   title={
-                    m.revisionCount > 0
+                    m.status === MILESTONE_STATUS.RevisionRequested
+                      ? `Milestone #${i + 1} Delivery (Rev #${Math.max(0, m.revisionCount - 1)})`
+                      : m.revisionCount > 0
                       ? `Milestone #${i + 1} Delivery (Fix #${m.revisionCount})`
                       : `Milestone #${i + 1} Delivery`
                   }
                   escrowId={escrow.id}
                   kind={RecordKind.Delivery}
-                  index={deliveryRecordIndex(i, m.revisionCount)}
+                  index={deliveryRecordIndex(
+                    i,
+                    m.status === MILESTONE_STATUS.RevisionRequested
+                      ? Math.max(0, m.revisionCount - 1)
+                      : m.revisionCount
+                  )}
                   cid={m.deliverableCid}
                   anchoredRootOnChain={anchors.deliveries[i].root}
                   anchoredAt={anchors.deliveries[i].timestamp}

@@ -483,10 +483,10 @@ export async function getEscrowTerms(id: bigint): Promise<EscrowTermsView> {
     fundingWindow: Number(raw.fundingWindow),
     reviewWindow: Number(raw.reviewWindow),
     revisionWindow: Number(raw.revisionWindow),
-    evidenceWindow: Number(raw.evidenceWindow),
-    votingWindow: Number(raw.votingWindow),
-    gracePeriod: Number(raw.gracePeriod),
-    maxRevisions: Number(raw.maxRevisions),
+    evidenceWindow: Number(raw.evidenceWindow ?? 0),
+    votingWindow: Number(raw.votingWindow ?? 0),
+    gracePeriod: Number(raw.graceWindow ?? raw.gracePeriod ?? 0),
+    maxRevisions: Number(raw.maxRevisions ?? 2),
     arbitratorFeeBps: Number(raw.arbitratorFeeBps),
     platformFeeBps: Number(raw.platformFeeBps),
     treasury: raw.treasury as Address,
@@ -583,11 +583,14 @@ export async function getEscrowFull(id: bigint): Promise<EscrowBundle> {
     l2,
   ] = await Promise.all([
     getAnchorOnChain(recordId(id, RecordKind.Spec, 0)),
-    ...[0, 1, 2].map((i) =>
-      getAnchorOnChain(
-        recordId(id, RecordKind.Delivery, deliveryRecordIndex(i, revCounts[i]))
-      )
-    ),
+    ...[0, 1, 2].map((i) => {
+      const mStatus = Number((milestonesRaw[i] as any).status ?? 0);
+      const delivRev =
+        mStatus === 2 && revCounts[i] > 0 ? revCounts[i] - 1 : revCounts[i];
+      return getAnchorOnChain(
+        recordId(id, RecordKind.Delivery, deliveryRecordIndex(i, delivRev))
+      );
+    }),
     ...[0, 1, 2].map((i) =>
       revCounts[i] > 0
         ? getAnchorOnChain(
@@ -837,7 +840,7 @@ export async function getEscrowFull(id: bigint): Promise<EscrowBundle> {
       kind: "FeesCharged",
       txHash: l.transactionHash,
       blockNumber: l.blockNumber,
-      detail: `Protocol fees recorded (M${Number(l.args.index) + 1})`,
+      detail: `Protocol fees recorded (M${Number(l.args.milestone ?? l.args.index ?? 0) + 1})`,
     })),
   ].sort((a, b) => Number(a.blockNumber - b.blockNumber));
 
