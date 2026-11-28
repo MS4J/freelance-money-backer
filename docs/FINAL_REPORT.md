@@ -127,18 +127,13 @@ Full line-by-line audit is recorded in [`docs/AUDIT.md`](./AUDIT.md) and every c
 
 ## 6. Vercel Deployment & Running the Local Agent
 
-### Vercel (Manual Steps — `vercel` CLI / `VERCEL_TOKEN` not present in this shell)
-1. Push `D:\projects\freelance-escrow` to GitHub and import at https://vercel.com/new.
-2. Set **Root Directory** = `web`.
-3. Add these **Environment Variables** (Production & Preview):
-   - `NEXT_PUBLIC_CONTRACT_ADDRESS=0x1F89e34895fE620936aA5B2a46A833978A205b49`
-   - `NEXT_PUBLIC_FUJI_RPC_URL=https://api.avax-test.network/ext/bc/C/rpc`
-   - `NEXT_PUBLIC_EXPLORER_BASE=https://testnet.snowtrace.io`
-   - `NEXT_PUBLIC_AGENT_URL=http://localhost:8000`
-   - `NEXT_PUBLIC_DEPLOY_BLOCK=61736810`
-   - `NEXT_PUBLIC_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs`
-   - `NEXT_PUBLIC_AVAX_USD_APPROX=25`
-4. Deploy, then add your Vercel URL (`https://<your-app>.vercel.app`) to `ALLOWED_ORIGINS` in `agent/.env`. Open `https://<your-app>.vercel.app/escrow/3` without connecting MetaMask to confirm read-only Fuji access.
+### Vercel Deployment
+- **Live URL:** https://freelance-money-backer.vercel.app/
+- **Browser QA results (live Vercel site):**
+  - `/` (Landing): HTTP 200, contract `0x1F89e34895fE620936aA5B2a46A833978A205b49`, `Avalanche Fuji (43113)` badge, `Connect MetaMask` button.
+  - `/verify`: PASSED — verified Escrow #3 Spec (`✓ Verified: matches on-chain root`) and flagged tampered Line 2 RED (`⚠ Mismatch against on-chain root`) with zero agent dependency.
+  - `/new` & `/profile/0x2952d0236865b847cB1b2CEDb51B597B63D2728a`: PASSED — loaded live Fuji stats (`Completed Contracts: 2`, `Milestones Paid: 9`, `Disputes Won: 1`, `Total Earned: 0.028 AVAX`).
+  - `/escrow/[id]` fix applied after live QA: replaced 10-parallel 100-block RPC `eth_getLogs` fan-out (which triggered Fuji RPC `429`) with 1-request Routescan Fuji logs lookup + viem HTTP batching (`batchSize: 20`) + non-fatal fallback. Push & redeploy on Vercel to pick up this fix, and restart the local agent after adding `https://freelance-money-backer.vercel.app` to `ALLOWED_ORIGINS`.
 
 ### Running the Local Live Agent
 ```powershell

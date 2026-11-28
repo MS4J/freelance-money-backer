@@ -2,7 +2,10 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   createPublicClient,
+  decodeEventLog,
   http,
+  pad,
+  toHex,
   type Abi,
   type Address,
   type Hex,
@@ -18,9 +21,16 @@ import { recordId, RecordKind } from "./merkle";
 
 export const ESCROW_ABI = abiJson as Abi;
 
+const ROUTESCAN_LOGS_API =
+  "https://api.routescan.io/v2/network/testnet/evm/43113/etherscan/api";
+
 export const publicClient = createPublicClient({
   chain: fujiChain,
-  transport: http(FUJI_RPC_URL),
+  transport: http(FUJI_RPC_URL, {
+    batch: { batchSize: 20, wait: 25 },
+    retryCount: 3,
+    retryDelay: 500,
+  }),
 });
 
 export function requireContractAddress(): Address {
@@ -172,39 +182,106 @@ export function decodeContractError(err: unknown): string {
   return "Transaction failed.";
 }
 
-async function getContractLogsChunked(args: {
-  address: Address;
+interface DecodedLogItem {
   eventName: string;
-  filterArgs?: Record<string, unknown>;
-}) {
-  const latest = await publicClient.getBlockNumber();
-  const start = DEPLOY_BLOCK;
-  if (latest < start) return [];
-  const evAbi = ESCROW_ABI.find(
-    (item) => item.type === "event" && item.name === args.eventName
-  );
-  if (!evAbi) return [];
-  // Avalanche Fuji public RPC enforces a 100-block maximum range for eth_getLogs.
-  const chunk = 100n;
-  const results: Array<{ args: Record<string, unknown>; transactionHash: Hex; blockNumber: bigint }> = [];
-  for (let from = start; from <= latest; from += chunk) {
-    const to = from + chunk - 1n > latest ? latest : from + chunk - 1n;
-    const logs = await publicClient.getLogs({
-      address: args.address,
-      event: evAbi as any,
-      args: args.filterArgs as any,
-      fromBlock: from,
-      toBlock: to,
-    });
-    for (const l of logs) {
-      results.push({
-        args: ((l as any).args ?? {}) as Record<string, unknown>,
-        transactionHash: l.transactionHash,
-        blockNumber: l.blockNumber,
-      });
-    }
+  args: Record<string, unknown>;
+  transactionHash: Hex;
+  blockNumber: bigint;
+}
+
+async function fetchDecodedContractLogs(
+  address: Address,
+  escrowId?: bigint
+): Promise<DecodedLogItem[]> {
+  const params = new URLSearchParams({
+    module: "logs",
+    action: "getLogs",
+    fromBlock: DEPLOY_BLOCK.toString(),
+    toBlock: "latest",
+    address,
+  });
+  if (escrowId !== undefined) {
+    params.set("topic1", pad(toHex(escrowId), { size: 32 }));
   }
-  return results;
+
+  try {
+    const resp = await fetch(`${ROUTESCAN_LOGS_API}?${params.toString()}`, {
+      cache: "no-store",
+    });
+    if (resp.ok) {
+      const json = (await resp.json()) as {
+        status?: string;
+        result?: Array<{
+          topics: Hex[];
+          data: Hex;
+          transactionHash: Hex;
+          blockNumber: string;
+        }>;
+      };
+      if (Array.isArray(json.result)) {
+        const out: DecodedLogItem[] = [];
+        for (const raw of json.result) {
+          try {
+            const decoded = decodeEventLog({
+              abi: ESCROW_ABI,
+              data: raw.data,
+              topics: raw.topics as [Hex, ...Hex[]],
+            });
+            out.push({
+              eventName: String(decoded.eventName),
+              args: ((decoded.args ?? {}) as unknown) as Record<string, unknown>,
+              transactionHash: raw.transactionHash,
+              blockNumber: BigInt(raw.blockNumber),
+            });
+          } catch {
+            // skip non-matching topics
+          }
+        }
+        return out;
+      }
+    }
+  } catch {
+    // Fall back to bounded sequential RPC getLogs below.
+  }
+
+  // Fallback: bounded sequential 100-block RPC scan (avoids 429 fan-out).
+  try {
+    const latest = await publicClient.getBlockNumber();
+    const minStart = latest > 500n ? latest - 500n : 0n;
+    const start = DEPLOY_BLOCK > minStart ? DEPLOY_BLOCK : minStart;
+    if (latest < start) return [];
+    const out: DecodedLogItem[] = [];
+    for (let from = start; from <= latest; from += 100n) {
+      const to = from + 99n > latest ? latest : from + 99n;
+      const logs = await publicClient.getLogs({
+        address,
+        fromBlock: from,
+        toBlock: to,
+      });
+      for (const raw of logs) {
+        try {
+          const decoded = decodeEventLog({
+            abi: ESCROW_ABI,
+            data: raw.data,
+            topics: raw.topics as [Hex, ...Hex[]],
+          });
+          const argsObj = ((decoded.args ?? {}) as unknown) as Record<string, unknown>;
+          if (escrowId !== undefined && argsObj.escrowId !== escrowId) continue;
+          out.push({
+            eventName: String(decoded.eventName),
+            args: argsObj,
+            transactionHash: raw.transactionHash,
+            blockNumber: raw.blockNumber,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export async function getAnchorOnChain(recId: Hex): Promise<AnchorView> {
@@ -309,19 +386,18 @@ export async function getEscrowFull(id: bigint): Promise<EscrowBundle> {
     )
   );
 
-  const [evLogs, briefLogs, createdLogs, acceptedLogs, lockedLogs, submittedLogs, releasedLogs, disputedLogs, voteLogs, resolvedLogs] =
-    await Promise.all([
-      getContractLogsChunked({ address, eventName: "EvidenceSubmitted", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "AIBriefAttached", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "EscrowCreated", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "EscrowAccepted", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "FundsLocked", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "MilestoneSubmitted", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "MilestoneReleased", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "DisputeOpened", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "VoteCast", filterArgs: { escrowId: id } }),
-      getContractLogsChunked({ address, eventName: "DisputeResolved", filterArgs: { escrowId: id } }),
-    ]);
+  const allLogs = await fetchDecodedContractLogs(address, id);
+  const byName = (name: string) => allLogs.filter((l) => l.eventName === name);
+  const evLogs = byName("EvidenceSubmitted");
+  const briefLogs = byName("AIBriefAttached");
+  const createdLogs = byName("EscrowCreated");
+  const acceptedLogs = byName("EscrowAccepted");
+  const lockedLogs = byName("FundsLocked");
+  const submittedLogs = byName("MilestoneSubmitted");
+  const releasedLogs = byName("MilestoneReleased");
+  const disputedLogs = byName("DisputeOpened");
+  const voteLogs = byName("VoteCast");
+  const resolvedLogs = byName("DisputeResolved");
 
   const [specAnchor, del0, del1, del2, ec0, ec1, ec2, ef0, ef1, ef2, b0, b1, b2, l0, l1, l2] =
     await Promise.all([
@@ -431,7 +507,8 @@ export async function getProfileStats(user: Address): Promise<ProfileStatsView> 
 
 export async function getArbitratorEscrows(arbitrator: Address): Promise<EscrowBundle[]> {
   const address = requireContractAddress();
-  const logs = await getContractLogsChunked({ address, eventName: "EscrowCreated" });
+  const allLogs = await fetchDecodedContractLogs(address);
+  const logs = allLogs.filter((l) => l.eventName === "EscrowCreated");
   const matchingIds: bigint[] = [];
   const target = arbitrator.toLowerCase();
   for (const l of logs) {

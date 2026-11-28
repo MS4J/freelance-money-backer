@@ -89,7 +89,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         raise RuntimeError("AGENT_PRIVATE_KEY is required in agent/.env.")
 
     origins_raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
-    allowed_origins = [o.strip() for o in origins_raw.split(",") if o.strip()]
+    allowed_origins = [o.strip().rstrip("/") for o in origins_raw.split(",") if o.strip()]
 
     local_dir = _resolve_path(os.getenv("LOCAL_STORAGE_DIR", ".local_store"), agent_dir)
     local_dir.mkdir(parents=True, exist_ok=True)

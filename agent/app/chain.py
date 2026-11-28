@@ -142,17 +142,81 @@ class ChainClient:
         return out
 
     def get_evidence_and_brief_cids(self, escrow_id: int, index: int) -> dict[str, str | None]:
-        """Resolve evidence and AI brief CIDs emitted in logs for (escrowId, milestoneIndex)."""
+        """Resolve evidence and AI brief CIDs emitted in logs for (escrowId, milestoneIndex).
+
+        Uses Routescan's Fuji logs API first (single request across unlimited blocks) and
+        falls back to 100-block chunked RPC getLogs if unavailable.
+        """
         escrow = self.get_escrow(escrow_id)
         client_addr = escrow["client"].lower()
         freelancer_addr = escrow["freelancer"].lower()
+
+        client_ev_cid: str | None = None
+        freelancer_ev_cid: str | None = None
+        brief_cid: str | None = None
+
+        # Fast path: Routescan Fuji logs API (single HTTP call, no 100-block RPC limit)
+        try:
+            import httpx
+
+            topic1 = f"0x{int(escrow_id):064x}"
+            resp = httpx.get(
+                "https://api.routescan.io/v2/network/testnet/evm/43113/etherscan/api",
+                params={
+                    "module": "logs",
+                    "action": "getLogs",
+                    "fromBlock": str(self.deploy_block),
+                    "toBlock": "latest",
+                    "address": self.contract_address,
+                    "topic1": topic1,
+                },
+                timeout=15.0,
+            )
+            if resp.status_code == 200:
+                items = resp.json().get("result")
+                if isinstance(items, list):
+                    ev_abi = self.contract.events.EvidenceSubmitted()
+                    br_abi = self.contract.events.AIBriefAttached()
+                    for raw in items:
+                        log_obj = {
+                            "address": self.contract_address,
+                            "topics": [bytes.fromhex(t[2:]) for t in raw["topics"]],
+                            "data": raw["data"],
+                            "blockNumber": int(raw["blockNumber"], 16),
+                            "transactionHash": bytes.fromhex(raw["transactionHash"][2:]),
+                            "transactionIndex": 0,
+                            "blockHash": b"\x00" * 32,
+                            "logIndex": int(raw.get("logIndex", "0x0"), 16) if raw.get("logIndex", "0x") != "0x" else 0,
+                        }
+                        try:
+                            dec = ev_abi.process_log(log_obj)
+                            if int(dec["args"]["index"]) == int(index):
+                                party = str(dec["args"]["party"]).lower()
+                                if party == client_addr:
+                                    client_ev_cid = str(dec["args"]["evidenceCid"])
+                                elif party == freelancer_addr:
+                                    freelancer_ev_cid = str(dec["args"]["evidenceCid"])
+                            continue
+                        except Exception:
+                            pass
+                        try:
+                            dec = br_abi.process_log(log_obj)
+                            if int(dec["args"]["index"]) == int(index):
+                                brief_cid = str(dec["args"]["briefCid"])
+                        except Exception:
+                            pass
+                    return {
+                        "evidenceClientCid": client_ev_cid,
+                        "evidenceFreelancerCid": freelancer_ev_cid,
+                        "briefCid": brief_cid,
+                    }
+        except Exception:
+            pass
 
         ev_logs = self._get_logs_chunked(
             self.contract.events.EvidenceSubmitted(),
             {"escrowId": int(escrow_id), "index": int(index)},
         )
-        client_ev_cid: str | None = None
-        freelancer_ev_cid: str | None = None
         for ev in ev_logs:
             party = str(ev["args"]["party"]).lower()
             cid = str(ev["args"]["evidenceCid"])
@@ -165,7 +229,7 @@ class ChainClient:
             self.contract.events.AIBriefAttached(),
             {"escrowId": int(escrow_id), "index": int(index)},
         )
-        brief_cid: str | None = str(brief_logs[-1]["args"]["briefCid"]) if brief_logs else None
+        brief_cid = str(brief_logs[-1]["args"]["briefCid"]) if brief_logs else None
 
         return {
             "evidenceClientCid": client_ev_cid,

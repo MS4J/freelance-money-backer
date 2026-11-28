@@ -71,11 +71,10 @@ npm run sync-shared
 npm run dev
 ```
 
-### 3. Manual Vercel Deployment (`/web`)
-*(Vercel CLI / `VERCEL_TOKEN` was not authenticated in this shell; import via Vercel Dashboard):*
-1. Push this repo to GitHub and import it in https://vercel.com/new.
-2. Set **Root Directory** to `web`.
-3. Add these **Environment Variables** (Production & Preview):
+### 3. Live Vercel Dashboard
+- **Live URL:** https://freelance-money-backer.vercel.app/
+- Root Directory: `web`
+- Environment Variables configured (Production & Preview):
    - `NEXT_PUBLIC_CONTRACT_ADDRESS=0x1F89e34895fE620936aA5B2a46A833978A205b49`
    - `NEXT_PUBLIC_FUJI_RPC_URL=https://api.avax-test.network/ext/bc/C/rpc`
    - `NEXT_PUBLIC_EXPLORER_BASE=https://testnet.snowtrace.io`
@@ -83,7 +82,7 @@ npm run dev
    - `NEXT_PUBLIC_DEPLOY_BLOCK=61736810`
    - `NEXT_PUBLIC_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs`
    - `NEXT_PUBLIC_AVAX_USD_APPROX=25`
-4. Click **Deploy**, add the resulting `https://<your-app>.vercel.app` origin to `ALLOWED_ORIGINS` in `agent/.env`, and verify the site loads read-only on `/escrow/1` without connecting a wallet.
+- Set `ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,https://freelance-money-backer.vercel.app` in `agent/.env` and restart the local agent.
 
 ### 4. Tests & Top-Level Commands
 ```bash
