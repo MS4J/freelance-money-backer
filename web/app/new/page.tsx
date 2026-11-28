@@ -30,7 +30,7 @@ export default function NewEscrowPage() {
     "Milestone 2: Core Implementation",
     "Milestone 3: Final Delivery & Docs",
   ]);
-  const [amounts, setAmounts] = useState<[string, string, string]>(["0.2", "0.4", "0.4"]);
+  const [amounts, setAmounts] = useState<[string, string, string]>(["0.01", "0.02", "0.02"]);
   const [deadlines, setDeadlines] = useState<[string, string, string]>([
     defaultDateInput(7),
     defaultDateInput(14),
@@ -240,6 +240,24 @@ export default function NewEscrowPage() {
           <legend className="text-base font-bold text-slate-900">
             3 Milestones (strictly increasing deadlines)
           </legend>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-slate-600">Testnet amount presets:</span>
+            {[
+              { label: "0.01 AVAX (50x runs on 0.5 AVAX)", vals: ["0.002", "0.004", "0.004"] as [string, string, string] },
+              { label: "0.05 AVAX (Default)", vals: ["0.01", "0.02", "0.02"] as [string, string, string] },
+              { label: "0.1 AVAX", vals: ["0.02", "0.04", "0.04"] as [string, string, string] },
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => setAmounts(p.vals)}
+                className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
 
           {[0, 1, 2].map((i) => (
             <div key={i} className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
