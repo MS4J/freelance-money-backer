@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: freelance-money-backer-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r agent/requirements.txt
+    startCommand: uvicorn app.main:app --app-dir agent --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: FUJI_RPC_URL
+        value: https://avalanche-fuji-c-chain-rpc.publicnode.com
+      - key: DEPLOYMENT_PATH
+        value: ../shared/deployment.json
+      - key: ABI_PATH
+        value: ../shared/FreelanceEscrow.abi.json
+      - key: ALLOWED_ORIGINS
+        value: https://freelance-money-backer.vercel.app,http://localhost:3000,http://127.0.0.1:3000
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: AGENT_PRIVATE_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PINATA_JWT
+        sync: false
