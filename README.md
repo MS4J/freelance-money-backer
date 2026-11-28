@@ -79,19 +79,20 @@ npm run sync-shared
 npm run dev
 ```
 
-### 3. Live Vercel Dashboard
-- **Live URL:** https://freelance-money-backer.vercel.app/
-- Root Directory: `web`
-- Environment Variables (Production & Preview):
+### 3. Live Cloud Deployments (Vercel — Frontend + AI Agent + Pinata IPFS)
+- **Live Dashboard:** https://freelance-money-backer.vercel.app/
+- **Live AI Agent API:** https://freelance-money-backer-agent.vercel.app/health
+- **Frontend Root Directory:** `web`
   - `NEXT_PUBLIC_CONTRACT_ADDRESS=0x51458d645b20C0e2AE427CE5F30371C86Cf301AC`
   - `NEXT_PUBLIC_FUJI_RPC_URL=https://avalanche-fuji-c-chain-rpc.publicnode.com`
   - `NEXT_PUBLIC_EXPLORER_BASE=https://testnet.snowtrace.io`
   - `NEXT_PUBLIC_EXPLORER_TX_PATH=/tx/{hash}`
   - `NEXT_PUBLIC_EXPLORER_ADDRESS_PATH=/address/{address}`
-  - `NEXT_PUBLIC_AGENT_URL=http://localhost:8000`
+  - `NEXT_PUBLIC_AGENT_URL=https://freelance-money-backer-agent.vercel.app`
   - `NEXT_PUBLIC_DEPLOY_BLOCK=61755958`
   - `NEXT_PUBLIC_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs`
   - `NEXT_PUBLIC_AVAX_USD_APPROX=25`
+- **AI Agent Root Directory:** `agent` (Vercel Python Fluid Compute, Pinata IPFS permanent storage, live Groq analysis)
 
 ### 4. Tests & Commands
 ```bash

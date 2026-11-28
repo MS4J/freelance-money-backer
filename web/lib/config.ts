@@ -81,8 +81,18 @@ export const CONTRACT_ADDRESS = (
     : rawEnvContract
 ) as Address;
 
+export const DEFAULT_CLOUD_AGENT_URL =
+  "https://freelance-money-backer-agent.vercel.app";
+
+const rawEnvAgent = (process.env.NEXT_PUBLIC_AGENT_URL || "").trim();
+const isLocalhostAgent = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(
+  rawEnvAgent
+);
+
 export const AGENT_URL = (
-  process.env.NEXT_PUBLIC_AGENT_URL || "http://localhost:8000"
+  !rawEnvAgent || (process.env.NODE_ENV === "production" && isLocalhostAgent)
+    ? DEFAULT_CLOUD_AGENT_URL
+    : rawEnvAgent
 ).replace(/\/+$/, "");
 
 const rawDeployBlock = (process.env.NEXT_PUBLIC_DEPLOY_BLOCK || "").trim();
