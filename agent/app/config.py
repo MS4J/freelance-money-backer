@@ -63,12 +63,22 @@ def load_settings(env_file: Path | None = None) -> Settings:
             load_dotenv(default_env, override=False)
 
     allow_local = os.getenv("ALLOW_LOCAL_CHAIN", "false").strip().lower() in {"1", "true", "yes"}
-    deployment_path = _resolve_path(
-        os.getenv("DEPLOYMENT_PATH", "../shared/deployment.json"), agent_dir
-    )
-    abi_path = _resolve_path(
-        os.getenv("ABI_PATH", "../shared/FreelanceEscrow.abi.json"), agent_dir
-    )
+    dep_env = os.getenv("DEPLOYMENT_PATH", "").strip()
+    abi_env = os.getenv("ABI_PATH", "").strip()
+
+    if dep_env:
+        deployment_path = _resolve_path(dep_env, agent_dir)
+    else:
+        parent_dep = _resolve_path("../shared/deployment.json", agent_dir)
+        local_dep = _resolve_path("shared/deployment.json", agent_dir)
+        deployment_path = parent_dep if parent_dep.exists() else local_dep
+
+    if abi_env:
+        abi_path = _resolve_path(abi_env, agent_dir)
+    else:
+        parent_abi = _resolve_path("../shared/FreelanceEscrow.abi.json", agent_dir)
+        local_abi = _resolve_path("shared/FreelanceEscrow.abi.json", agent_dir)
+        abi_path = parent_abi if parent_abi.exists() else local_abi
 
     if not deployment_path.exists():
         raise RuntimeError(f"Deployment file not found: {deployment_path}")
@@ -98,10 +108,14 @@ def load_settings(env_file: Path | None = None) -> Settings:
         if keeper_pk.lower().lstrip("0x") == pk.lower().lstrip("0x"):
             raise RuntimeError("KEEPER_PRIVATE_KEY must NOT be the same as AGENT_PRIVATE_KEY.")
 
-    origins_raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    origins_raw = os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://freelance-money-backer.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
+    )
     allowed_origins = [o.strip().rstrip("/") for o in origins_raw.split(",") if o.strip()]
 
-    local_dir = _resolve_path(os.getenv("LOCAL_STORAGE_DIR", ".local_store"), agent_dir)
+    default_local_store = "/tmp/.local_store" if os.getenv("VERCEL") else ".local_store"
+    local_dir = _resolve_path(os.getenv("LOCAL_STORAGE_DIR", default_local_store), agent_dir)
     local_dir.mkdir(parents=True, exist_ok=True)
 
     raw_rpc = os.getenv(

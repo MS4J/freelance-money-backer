@@ -176,7 +176,11 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
     origins = (
         container_override.settings.allowed_origins
         if container_override is not None
-        else ["http://localhost:3000", "http://127.0.0.1:3000"]
+        else [
+            "https://freelance-money-backer.vercel.app",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ]
     )
     if container_override is None:
         try:
@@ -205,6 +209,14 @@ def create_app(container_override: AgentContainer | None = None) -> FastAPI:
 
     def get_c(request: Request) -> AgentContainer:
         return request.app.state.container
+
+    @app.get("/")
+    def root() -> dict[str, str]:
+        return {
+            "service": "Freelance Money Backer — AI Advisory Agent",
+            "version": "2.0.0",
+            "health": "/health",
+        }
 
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
